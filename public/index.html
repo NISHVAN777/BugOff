@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BugOff — automated QA reports</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23ff4f2b'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='monospace' font-weight='700'>B</text></svg>">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#/">
+      <span class="brand-mark">B</span>
+      <span>Bug<b>Off</b></span>
+    </a>
+    <button class="btn btn-primary btn-block" id="new-app-btn">+ New app</button>
+    <div class="side-label">Your apps</div>
+    <nav id="app-list" class="app-list"></nav>
+  </aside>
+
+  <main id="view" class="view" tabindex="-1"></main>
+
+  <dialog id="new-app-dialog" class="dialog">
+    <form id="new-app-form" method="dialog">
+      <h2>Add an app to test</h2>
+      <p class="muted">Use a staging or test environment, not production.</p>
+      <label class="field"><span>App name</span>
+        <input name="name" required maxlength="100" placeholder="Acme staging">
+      </label>
+      <label class="field"><span>Base URL</span>
+        <input name="baseUrl" required type="url" placeholder="https://staging.acme.com">
+      </label>
+      <label class="field"><span>What does the app do? <span class="muted">(optional)</span></span>
+        <textarea name="description" rows="2" placeholder="An online store: browse products, add to cart, check out."></textarea>
+      </label>
+      <label class="field"><span>Paths to avoid <span class="muted">(optional, one per line)</span></span>
+        <textarea name="avoidPaths" rows="2" placeholder="/admin&#10;/billing"></textarea>
+      </label>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" value="cancel" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Create app</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
