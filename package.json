@@ -1,0 +1,19 @@
+{
+  "name": "bugoff",
+  "version": "0.1.0",
+  "description": "Automated QA platform: register a staging app, add one test credential, get a verified bug report.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "demo-site": "node examples/demo-site/server.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "setup": "npx playwright install chromium"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "playwright": "^1.55.0"
+  }
+}
