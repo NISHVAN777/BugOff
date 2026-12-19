@@ -1,12 +1,12 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { newId } from '../crypto.js';
+import { HttpError } from '../errors.js';
 import { verifyOwnership, VERIFY_PATH } from '../verify.js';
 import { config } from '../config.js';
+import { listCredentials, serializeCredential } from './credential.js';
 
-export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
-}
+export { HttpError };
 
 export function parseBaseUrl(raw) {
   let url;
@@ -15,7 +15,7 @@ export function parseBaseUrl(raw) {
   return url.origin + (url.pathname.replace(/\/+$/, '') || '');
 }
 
-export function serializeApp(row, credential) {
+export function serializeApp(row, credentials = []) {
   return {
     id: row.id,
     name: row.name,
@@ -25,7 +25,7 @@ export function serializeApp(row, credential) {
     verified: Boolean(row.verified_at),
     verifiedAt: row.verified_at,
     verification: { token: row.verify_token, path: VERIFY_PATH, dnsTxt: `bugoff-verify=${row.verify_token}` },
-    credential: credential ? { username: credential.username, loginUrl: credential.login_url, createdAt: credential.created_at } : null,
+    credentials: credentials.map(serializeCredential),
     createdAt: row.created_at,
   };
 }
@@ -37,7 +37,7 @@ export function appsRouter(db) {
     if (!row) throw new HttpError(404, 'App not found');
     return row;
   };
-  const getCred = (id) => db.prepare('SELECT app_id, username, login_url, created_at FROM credentials WHERE app_id = ?').get(id);
+  const getCred = (id) => listCredentials(db, id);
 
   r.get('/', (_req, res) => {
     const rows = db.prepare('SELECT * FROM apps ORDER BY created_at DESC').all();
@@ -58,7 +58,7 @@ export function appsRouter(db) {
     };
     db.prepare('INSERT INTO apps (id, name, base_url, description, avoid_paths, verify_token) VALUES (?, ?, ?, ?, ?, ?)')
       .run(row.id, row.name, row.base_url, row.description, row.avoid_paths, row.verify_token);
-    res.status(201).json(serializeApp(getApp(row.id), null));
+    res.status(201).json(serializeApp(getApp(row.id)));
   });
 
   r.get('/:id', (req, res) => res.json(serializeApp(getApp(req.params.id), getCred(req.params.id))));

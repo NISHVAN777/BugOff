@@ -20,7 +20,7 @@ test('creates an app and validates the URL', async () => {
   assert.equal(res.status, 201);
   assert.equal(res.body.baseUrl, 'http://localhost:5050');
   assert.equal(res.body.verified, false);
-  assert.equal(res.body.credential, null);
+  assert.deepEqual(res.body.credentials, []);
 });
 
 test('localhost apps verify when allowed', async () => {

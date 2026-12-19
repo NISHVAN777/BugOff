@@ -1,10 +1,12 @@
 import express from 'express';
 import { newId } from '../crypto.js';
-import { HttpError, serializeApp } from './apps.js';
+import { serializeApp } from './apps.js';
+import { HttpError } from '../errors.js';
 import { runToMarkdown, bugToMarkdown } from '../report.js';
 
 const serializeRun = (r) => ({
   id: r.id, appId: r.app_id, status: r.status, progress: r.progress, error: r.error,
+  credential: r.credential_username ? { id: r.credential_id, username: r.credential_username } : null,
   summary: r.summary ? JSON.parse(r.summary) : null,
   createdAt: r.created_at, startedAt: r.started_at, finishedAt: r.finished_at,
 });
@@ -35,8 +37,19 @@ export function runsRoutes(queue) {
       if (!a.verified_at) throw new HttpError(403, 'Verify that you own this domain before running tests.');
       const active = db.prepare("SELECT id FROM runs WHERE app_id = ? AND status IN ('queued', 'running')").get(a.id);
       if (active) throw new HttpError(409, 'A run for this app is already in progress.');
+      // Which saved login to test with. Omitted → the first saved login; null → public pages only.
+      const body = req.body ?? {};
+      let cred = null;
+      if (body.credentialId === undefined) {
+        cred = db.prepare('SELECT id, username FROM credentials WHERE app_id = ? ORDER BY created_at, rowid LIMIT 1').get(a.id) ?? null;
+      } else if (body.credentialId !== null) {
+        if (typeof body.credentialId !== 'string') throw new HttpError(400, 'credentialId must be one login id (or null)');
+        cred = db.prepare('SELECT id, username FROM credentials WHERE id = ? AND app_id = ?').get(body.credentialId, a.id);
+        if (!cred) throw new HttpError(404, 'That test login does not belong to this app');
+      }
       const id = newId('run');
-      db.prepare('INSERT INTO runs (id, app_id, progress) VALUES (?, ?, ?)').run(id, a.id, 'Queued');
+      db.prepare('INSERT INTO runs (id, app_id, progress, credential_id, credential_username) VALUES (?, ?, ?, ?, ?)')
+        .run(id, a.id, 'Queued', cred?.id ?? null, cred?.username ?? null);
       queue.enqueue(id);
       res.status(202).json(serializeRun(getRun(id)));
     });
@@ -54,7 +67,7 @@ export function runsRoutes(queue) {
     r.get('/runs/:id/report.md', (req, res) => {
       const run = serializeRun(getRun(req.params.id));
       if (run.status !== 'completed') throw new HttpError(409, 'Run has not completed yet');
-      const a = serializeApp(getApp(run.appId), null);
+      const a = serializeApp(getApp(run.appId));
       const base = `${req.protocol}://${req.get('host')}/artifacts`;
       res.type('text/markdown').attachment(`bugoff-${run.id}.md`).send(runToMarkdown({ app: a, run, bugs: bugsOf(run.id) }, { screenshotBase: base }));
     });

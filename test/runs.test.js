@@ -40,19 +40,44 @@ test('runs are refused until the domain is verified', async () => {
   assert.equal((await api('POST', `/api/apps/${appId}/runs`)).status, 403);
 });
 
+const finish = (runId) => waitFor(async () => { const r = (await api('GET', `/api/runs/${runId}`)).body; return ['completed', 'failed'].includes(r.status) && r; });
+let adminId;
+
 test('a run completes, stores bugs, and decrypts the credential only for the scanner', async () => {
   await api('POST', `/api/apps/${appId}/verify`);
-  await api('POST', `/api/apps/${appId}/credential`, { username: 'qa@shop.test', password: 'pw-123' });
+  await api('POST', `/api/apps/${appId}/credentials`, { username: 'qa@shop.test', password: 'pw-123' });
+  adminId = (await api('POST', `/api/apps/${appId}/credentials`, { label: 'Admin', username: 'admin@shop.test', password: 'adm-456' })).body.id;
+  // No credentialId → the first saved login.
   const run = (await api('POST', `/api/apps/${appId}/runs`)).body;
   const done = await waitFor(async () => { const r = (await api('GET', `/api/runs/${run.id}`)).body; return r.status === 'completed' && r; });
   assert.equal(done.summary.score, 75);
   assert.equal(done.bugs.length, 1);
   assert.equal(done.bugs[0].severity, 'critical');
   assert.deepEqual(seenCredential, { username: 'qa@shop.test', password: 'pw-123', loginUrl: null });
+  assert.equal(done.credential.username, 'qa@shop.test');
 
   const md = await api('GET', `/api/runs/${run.id}/report.md`);
   assert.match(md.body, /# BugOff report: Shop/);
   assert.match(md.body, /Server error 500 on \/pricing/);
   const issue = (await api('GET', `/api/bugs/${done.bugs[0].id}/issue`)).body;
   assert.match(issue.title, /^\[BugOff\]/);
+});
+
+test('a run can use a chosen login, or no login', async () => {
+  const asAdmin = (await api('POST', `/api/apps/${appId}/runs`, { credentialId: adminId })).body;
+  await finish(asAdmin.id);
+  assert.equal(seenCredential.username, 'admin@shop.test');
+  assert.equal(seenCredential.password, 'adm-456');
+
+  const anon = (await api('POST', `/api/apps/${appId}/runs`, { credentialId: null })).body;
+  const done = await finish(anon.id);
+  assert.equal(seenCredential, null);
+  assert.equal(done.credential, null);
+});
+
+test('a login from another app is refused', async () => {
+  const other = (await api('POST', '/api/apps', { name: 'Other', baseUrl: 'http://localhost:7070' })).body;
+  const foreign = (await api('POST', `/api/apps/${other.id}/credentials`, { username: 'x@other.test', password: 'p' })).body;
+  assert.equal((await api('POST', `/api/apps/${appId}/runs`, { credentialId: foreign.id })).status, 404);
+  assert.equal((await api('POST', `/api/apps/${appId}/runs`, { credentialId: ['a', 'b'] })).status, 400);
 });
