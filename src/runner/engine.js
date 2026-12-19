@@ -68,7 +68,8 @@ const DOM_RULES = {
 };
 
 export class Scan {
-  constructor({ app, credential, artifactsDir, maxPages = 25, onProgress = () => {} }) {
+  constructor({ app, credential, artifactsDir, maxPages = 25, recordVideo = true, onProgress = () => {} }) {
+    this.recordVideo = recordVideo;
     this.app = app;
     this.credential = credential; // { username, password, loginUrl } | null
     this.base = new URL(app.baseUrl);
@@ -105,9 +106,10 @@ export class Scan {
     return s.concat(extra);
   }
 
-  async newContext(browser, viewport) {
+  async newContext(browser, viewport, { video = false } = {}) {
     return browser.newContext({
       viewport: VIEWPORTS[viewport],
+      recordVideo: video && this.recordVideo ? { dir: this.dir, size: VIEWPORTS[viewport] } : undefined,
       storageState: this.loginState ?? undefined,
       ignoreHTTPSErrors: true,
       userAgent: `BugOffBot/0.1 (+verified owner scan) ${viewport}`,
@@ -131,9 +133,10 @@ export class Scan {
 
   async login(browser) {
     this.progress('Logging in with the test credential');
-    const ctx = await this.newContext(browser, 'desktop');
+    const ctx = await this.newContext(browser, 'desktop', { video: true });
     const page = await ctx.newPage();
     const target = this.credential.loginUrl || this.base.href;
+    let failed = true;
     try {
       await page.goto(target, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
       const pwd = page.locator('input[type=password]:visible').first();
@@ -166,11 +169,15 @@ export class Scan {
         return;
       }
       this.loginState = await ctx.storageState();
+      failed = false;
       this.progress(`Logged in, landed on ${pathOf(page.url())}`);
     } catch (e) {
       this.addLoginFailure(target, e.message, page);
     } finally {
-      await ctx.close();
+      // Keep the recording only when the login failed: it is the evidence for that bug.
+      const video = await this.finishVideo(ctx, page, failed);
+      const bug = [...this.findings.values()].find((f) => f.kind === 'login');
+      if (bug && video) bug.video = video;
     }
   }
 
@@ -183,7 +190,7 @@ export class Scan {
   }
 
   /** Visits one page and records everything that went wrong. */
-  async visit(ctx, url, viewport, { collectLinks = false, domOnly = false } = {}) {
+  async visit(ctx, url, viewport, { collectLinks = false, domOnly = false, via = null } = {}) {
     const page = await ctx.newPage();
     const consoleErrors = [];
     const pageErrors = [];
@@ -202,7 +209,7 @@ export class Scan {
     let error = null;
     const started = Date.now();
     try {
-      const resp = await page.goto(url, { waitUntil: 'load', timeout: NAV_TIMEOUT });
+      const resp = (via && (await this.clickThrough(page, via, url))) || (await page.goto(url, { waitUntil: 'load', timeout: NAV_TIMEOUT }));
       status = resp?.status() ?? null;
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
     } catch (e) { error = e.message.split('\n')[0]; }
@@ -336,7 +343,73 @@ export class Scan {
     } catch { return null; }
   }
 
-  /** Re-checks each finding in a fresh browser context. Only reproducible bugs are marked verified. */
+  /**
+   * Opens `from`, then clicks the link that points to `to`, like a user would.
+   * Returns the final (non-redirect) document response, or null if the link wasn't found.
+   */
+  async clickThrough(page, from, to) {
+    try {
+      await page.goto(from, { waitUntil: 'load', timeout: NAV_TIMEOUT });
+      const found = await page.evaluate((href) => {
+        const a = [...document.querySelectorAll('a[href]')].find((x) => x.href.split('#')[0] === href);
+        if (!a) return false;
+        a.setAttribute('data-bugoff-target', '');
+        a.style.outline = '3px solid #ff2d55';
+        a.scrollIntoView({ block: 'center' });
+        return true;
+      }, to);
+      if (!found) return null;
+      await page.waitForTimeout(900); // let the viewer see which link is about to be clicked
+      const [resp] = await Promise.all([
+        page.waitForResponse((r) => r.request().isNavigationRequest() && r.frame() === page.mainFrame()
+          && !(r.status() >= 300 && r.status() < 400), { timeout: NAV_TIMEOUT }),
+        page.locator('[data-bugoff-target]').first().click(),
+      ]);
+      await page.waitForLoadState('load', { timeout: NAV_TIMEOUT }).catch(() => {});
+      return resp;
+    } catch { return null; }
+  }
+
+  /** Closes a recorded context and returns the clip's file name (or null), deleting it if not kept. */
+  async finishVideo(ctx, page, keep) {
+    await ctx.close();
+    const video = page.video();
+    if (!video) return null;
+    try {
+      const src = await video.path();
+      if (!keep) { fs.rmSync(src, { force: true }); return null; }
+      const file = `video-${crypto.randomBytes(5).toString('hex')}.webm`;
+      fs.renameSync(src, path.join(this.dir, file));
+      return file;
+    } catch { return null; }
+  }
+
+  /** Shows what is being reproduced in the recording: outlines the element and adds a caption. */
+  async narrate(page, findings, issues) {
+    await page.evaluate((titles) => {
+      const bar = document.createElement('div');
+      bar.textContent = `BugOff · reproducing: ${titles.join(' · ')}`;
+      bar.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;pointer-events:none;'
+        + 'background:rgba(14,15,18,.88);color:#fff;font:600 13px/1.4 system-ui,sans-serif;padding:8px 12px;border-radius:8px;'
+        + 'border-left:4px solid #ff4f2b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      document.body?.appendChild(bar);
+    }, findings.map((f) => f.title)).catch(() => {});
+    await page.waitForTimeout(1200);
+    for (const f of findings) {
+      const issue = issues.find((i) => i.kind === f.kind && i.selector === f.evidence.selector);
+      if (issue?.flag == null) continue;
+      await page.evaluate((flag) => {
+        const el = document.querySelector(`[data-bugoff-flag="${flag}"]`);
+        if (el) { el.style.outline = '3px solid #ff2d55'; el.style.outlineOffset = '2px'; el.scrollIntoView({ block: 'center', inline: 'nearest' }); }
+      }, issue.flag).catch(() => {});
+      await page.waitForTimeout(1300);
+    }
+  }
+
+  /**
+   * Re-checks each finding in a fresh, recorded browser context. Only reproducible bugs are
+   * marked verified, and each bug gets the clip of the re-run that reproduced it.
+   */
   async confirm(browser) {
     const toCheck = [...this.findings.values()].filter((f) => !f.verified);
     const byPage = new Map();
@@ -346,11 +419,15 @@ export class Scan {
       byPage.get(key).push(f);
     }
     this.progress(`Re-running ${byPage.size} page(s) to confirm ${toCheck.length} finding(s)`);
-    const contexts = {};
+    let n = 0;
     for (const [key, findings] of byPage) {
       const [viewport, url] = [key.slice(0, key.indexOf('|')), key.slice(key.indexOf('|') + 1)];
-      contexts[viewport] ??= await this.newContext(browser, viewport);
-      const v = await this.visit(contexts[viewport], url, viewport);
+      this.progress(`Re-running and recording ${++n}/${byPage.size}: ${pathOf(url)} (${viewport})`);
+      // A fresh context per page, so each clip shows exactly one reproduction.
+      const ctx = await this.newContext(browser, viewport, { video: true });
+      // Broken links are replayed by clicking them on the page that links to them.
+      const via = findings.find((f) => f.kind === 'http' && f.evidence.linkedFrom)?.evidence.linkedFrom ?? null;
+      const v = await this.visit(ctx, url, viewport, { via });
       const domKinds = new Set(v.dom.issues.map((i) => `${i.kind}|${i.selector}`));
       for (const f of findings) {
         f.verified = Boolean(
@@ -363,9 +440,10 @@ export class Scan {
           (DOM_RULES[f.kind] && domKinds.has(`${f.kind}|${f.evidence.selector}`)),
         );
       }
-      await v.page.close();
+      await this.narrate(v.page, findings, v.dom.issues);
+      const video = await this.finishVideo(ctx, v.page, true);
+      if (video) for (const f of findings) f.video = video;
     }
-    for (const ctx of Object.values(contexts)) await ctx.close();
   }
 
   norm(u) { const x = new URL(u); x.hash = ''; return x.href; }

@@ -13,7 +13,7 @@ class FakeScan {
   async run() {
     return {
       bugs: [{ fingerprint: 'f1', category: 'Functional', severity: 'critical', title: 'Server error 500 on /pricing', pageUrl: 'http://localhost:5050/pricing',
-        viewport: 'desktop', steps: ['Go to /pricing'], expected: '200', actual: '500', evidence: { status: 500 }, screenshot: null, verified: true }],
+        viewport: 'desktop', steps: ['Go to /pricing'], expected: '200', actual: '500', evidence: { status: 500 }, screenshot: 'http-1.png', video: 'video-1.webm', verified: true }],
       summary: { score: 75, pagesTested: 3, viewports: ['desktop'], loggedIn: true, bySeverity: { critical: 1, high: 0, medium: 0, low: 0 }, verified: 1, needsReview: 0, pages: [] },
     };
   }
@@ -53,12 +53,14 @@ test('a run completes, stores bugs, and decrypts the credential only for the sca
   assert.equal(done.summary.score, 75);
   assert.equal(done.bugs.length, 1);
   assert.equal(done.bugs[0].severity, 'critical');
+  assert.equal(done.bugs[0].video, `${run.id}/video-1.webm`);
   assert.deepEqual(seenCredential, { username: 'qa@shop.test', password: 'pw-123', loginUrl: null });
   assert.equal(done.credential.username, 'qa@shop.test');
 
   const md = await api('GET', `/api/runs/${run.id}/report.md`);
   assert.match(md.body, /# BugOff report: Shop/);
   assert.match(md.body, /Server error 500 on \/pricing/);
+  assert.match(md.body, new RegExp(`\\[Watch the reproduction video\\]\\(http://[^)]+/artifacts/${run.id}/video-1\\.webm\\)`));
   const issue = (await api('GET', `/api/bugs/${done.bugs[0].id}/issue`)).body;
   assert.match(issue.title, /^\[BugOff\]/);
 });
