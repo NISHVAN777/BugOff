@@ -27,10 +27,17 @@ function domChecks() {
     return `${el.tagName.toLowerCase()}${id}${cls}`;
   };
   const mark = (el) => { el.setAttribute('data-bugoff-flag', String(out.length)); return out.length; };
+  // Opening tag of the element, for context (no children, capped).
+  const snippet = (el) => el.outerHTML.replace(/>[\s\S]*$/, '>').replace(/ data-bugoff-[a-z]+="[^"]*"/g, '').slice(0, 240);
+  const layout = (el) => {
+    const cs = getComputedStyle(el);
+    return { width: cs.width, minWidth: cs.minWidth, maxWidth: cs.maxWidth, display: cs.display, flexWrap: cs.flexWrap,
+      gridTemplateColumns: cs.gridTemplateColumns === 'none' ? undefined : cs.gridTemplateColumns, inlineStyle: el.getAttribute('style') || undefined };
+  };
 
   for (const img of document.images) {
     if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) {
-      out.push({ flag: mark(img), kind: 'broken-image', selector: describe(img), detail: img.currentSrc || img.src });
+      out.push({ flag: mark(img), kind: 'broken-image', selector: describe(img), detail: img.currentSrc || img.src, snippet: snippet(img) });
     }
   }
   const doc = document.documentElement;
@@ -40,10 +47,11 @@ function domChecks() {
       const r = el.getBoundingClientRect();
       return r.right > vw + 2 && r.width > 0 && getComputedStyle(el).position !== 'fixed';
     });
-    out.push({ flag: culprit ? mark(culprit) : null, kind: 'overflow', selector: culprit ? describe(culprit) : 'body', detail: `Page is ${doc.scrollWidth}px wide in a ${vw}px viewport` });
+    out.push({ flag: culprit ? mark(culprit) : null, kind: 'overflow', selector: culprit ? describe(culprit) : 'body', detail: `Page is ${doc.scrollWidth}px wide in a ${vw}px viewport`,
+      snippet: culprit ? snippet(culprit) : undefined, styles: culprit ? layout(culprit) : undefined });
   }
   for (const img of document.querySelectorAll('img:not([alt])')) {
-    out.push({ flag: mark(img), kind: 'a11y-alt', selector: describe(img), detail: img.getAttribute('src') || '' });
+    out.push({ flag: mark(img), kind: 'a11y-alt', selector: describe(img), detail: img.getAttribute('src') || '', snippet: snippet(img) });
   }
   for (const el of document.querySelectorAll('button, a[href]')) {
     const name = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.querySelector('img[alt]')?.alt || '').trim();
@@ -196,7 +204,8 @@ export class Scan {
     const pageErrors = [];
     const badResponses = [];
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
-    page.on('pageerror', (e) => pageErrors.push(e.message));
+    const stacks = {};
+    page.on('pageerror', (e) => { pageErrors.push(e.message); stacks[e.message] ??= e.stack; });
     page.on('response', (r) => {
       if (r.status() >= 400 && r.request().resourceType() !== 'document') badResponses.push({ url: r.url(), status: r.status(), method: r.request().method() });
     });
@@ -207,10 +216,13 @@ export class Scan {
 
     let status = null;
     let error = null;
+    let html = null;
     const started = Date.now();
     try {
       const resp = (via && (await this.clickThrough(page, via, url))) || (await page.goto(url, { waitUntil: 'load', timeout: NAV_TIMEOUT }));
       status = resp?.status() ?? null;
+      // Keep the document source so JS errors can be shown with the lines that threw.
+      if (resp && status < 400) html = await resp.text().then((t) => (t.length <= 500_000 ? t : null)).catch(() => null);
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
     } catch (e) { error = e.message.split('\n')[0]; }
     const loadMs = Date.now() - started;
@@ -218,7 +230,7 @@ export class Scan {
     let dom = { issues: [], links: [] };
     // Skip DOM checks on error pages: the HTTP error is the bug, the error page's markup is not.
     if (!error && !(status >= 400)) dom = await page.evaluate(domChecks).catch(() => dom);
-    return { page, status, error, loadMs, consoleErrors, pageErrors, badResponses, dom, collectLinks, domOnly };
+    return { page, status, error, loadMs, consoleErrors, pageErrors, stacks, html, badResponses, dom, collectLinks, domOnly };
   }
 
   async crawl(browser, viewport) {
@@ -280,7 +292,9 @@ export class Scan {
       this.add({
         kind: 'js-exception', category: 'Functional', severity: 'high', title: `Uncaught JavaScript error: ${msg.slice(0, 80)}`,
         pageUrl: url, viewport, steps: this.steps(url, viewport, ['Open the browser developer console']),
-        expected: 'No uncaught errors.', actual: msg, evidence: { error: msg }, screenshot: await this.screenshot(page, 'js'),
+        expected: 'No uncaught errors.', actual: msg,
+        evidence: { error: msg, stack: v.stacks[msg]?.slice(0, 1500), source: await this.sourceContext(v.stacks[msg], url, v.html, page) },
+        screenshot: await this.screenshot(page, 'js'),
       });
     }
     for (const msg of new Set(v.consoleErrors)) {
@@ -323,9 +337,32 @@ export class Scan {
       kind: issue.kind, category: rule.category, severity: rule.severity, title,
       pageUrl: url, viewport: issue.kind === 'overflow' ? viewport : '',
       steps: this.steps(url, viewport, [`Look at ${issue.selector}`]),
-      expected: rule.expected, actual: rule.actual(issue), evidence: { selector: issue.selector, detail: issue.detail },
+      expected: rule.expected, actual: rule.actual(issue), evidence: { selector: issue.selector, detail: issue.detail, snippet: issue.snippet, styles: issue.styles },
       screenshot: rule.severity !== 'low' ? await this.screenshot(page, issue.kind, issue) : null,
     });
+  }
+
+  /**
+   * The lines around where a JS error was thrown (top two stack frames), for same-origin
+   * code only: the inline page source, or a same-origin script fetched in the page's context.
+   */
+  async sourceContext(stack, pageUrl, html, page) {
+    if (!stack) return undefined;
+    const frames = [...stack.matchAll(/(https?:\/\/[^\s)]+?):(\d+):(\d+)/g)].slice(0, 2);
+    const out = [];
+    for (const [, file, line] of frames) {
+      if (new URL(file).origin !== this.base.origin) continue; // never fetch third-party code
+      let text = null;
+      if (this.norm(file) === this.norm(pageUrl)) text = html;
+      else text = await page.evaluate((u) => fetch(u).then((r) => (r.ok ? r.text() : null)).catch(() => null), file).catch(() => null);
+      if (!text || text.length > 2_000_000) continue;
+      const lines = text.split(/\r?\n/);
+      const n = Number(line);
+      const from = Math.max(1, n - 4), to = Math.min(lines.length, n + 4);
+      const excerpt = lines.slice(from - 1, to).map((l, i) => `${String(from + i).padStart(5)}${from + i === n ? ' >' : '  '} ${l.slice(0, 200)}`).join('\n');
+      out.push(`${pathOfSafe(file)}:${n}\n${excerpt}`);
+    }
+    return out.length ? out.join('\n\n').slice(0, 2500) : undefined;
   }
 
   async screenshot(page, label, issue) {

@@ -282,6 +282,7 @@ async function renderRun(id, filter = 'verified') {
         <div class="meta">${s.pagesTested} pages · ${s.viewports.join(', ')} · ${s.loggedIn ? 'signed in as ' + esc(run.credential?.username ?? 'test login') : run.credential ? '<b style="color:var(--critical)">could not sign in as ' + esc(run.credential.username) + '</b>' : 'not signed in'} · ${s.verified} verified bug${s.verified === 1 ? '' : 's'}${s.needsReview ? `, ${s.needsReview} need review` : ''}</div>
       </div>
     </div>
+    ${aiPanel(run)}
     <div class="filters no-print">
       ${[['verified', 'All verified'], ...SEV.map((x) => [x, x[0].toUpperCase() + x.slice(1)]), ['review', 'Needs review']]
         .map(([k, label]) => `<button class="btn" data-filter="${k}" aria-pressed="${k === filter}">${label} <span class="muted">${groups[k].length}</span></button>`).join('')}
@@ -300,6 +301,67 @@ async function renderRun(id, filter = 'verified') {
     view.querySelectorAll('details.bug').forEach((d) => { d.open = true; });
     window.print();
   });
+  $('#ai-retry')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try { await api('POST', `/api/runs/${id}/ai`); renderRun(id, filter); }
+    catch (err) { toast(err.message); e.target.disabled = false; }
+  });
+  view.querySelectorAll('[data-goto-bug]').forEach((a) => {
+    a.onclick = (e) => {
+      e.preventDefault();
+      const card = document.getElementById(`bug-${a.dataset.gotoBug}`);
+      if (!card) return renderRun(id, 'verified');
+      card.open = true;
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+  if (run.ai?.status === 'running') pollTimer = setTimeout(() => renderRun(id, filter), 3000);
+}
+
+// Escapes, then renders `code` and ```blocks``` from AI text. Nothing else is interpreted.
+function richText(text) {
+  return esc(text)
+    .replace(/```[a-z]*\n?([\s\S]*?)```/g, (_, code) => `<pre class="ai-code">${code.replace(/\n$/, '')}</pre>`)
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/\n/g, '<br>');
+}
+
+function aiPanel(run) {
+  const ai = run.ai;
+  if (!ai) return '';
+  const retry = (label) => `<button class="btn no-print" id="ai-retry">${label}</button>`;
+  if (ai.status === 'running') {
+    return `<div class="card ai-panel progress"><div class="spinner"></div><div><b>✦ Claude is writing summaries and fix hints…</b>
+      <div class="muted">The report is ready below; this adds to it in about a minute.</div></div></div>`;
+  }
+  if (ai.status === 'unavailable') {
+    return `<div class="card ai-panel ai-muted"><b>✦ AI summaries are not set up</b>
+      <p class="muted">${esc(ai.message)} Then restart BugOff and click below.</p>${retry('Write AI summaries')}</div>`;
+  }
+  if (ai.status === 'failed') {
+    return `<div class="card ai-panel ai-muted"><b>✦ AI summaries failed</b><p class="muted">${esc(ai.message)}</p>${retry('Try again')}</div>`;
+  }
+  if (ai.status !== 'done') return '';
+  const byId = new Map(run.bugs.map((b) => [b.id, b]));
+  return `<section class="card ai-panel" aria-label="AI overview">
+    <div class="ai-head"><b>✦ AI overview</b><span class="muted ai-note">Written by Claude${ai.model ? ` (${esc(ai.model)})` : ''}. Check before acting.</span></div>
+    <p>${richText(ai.overview)}</p>
+    ${ai.priorities?.length ? `<h4>Fix first</h4><ol class="ai-priorities">${ai.priorities.map((p) => {
+      const b = byId.get(p.bugId);
+      return b ? `<li><a href="#" data-goto-bug="${esc(b.id)}"><span class="badge ${b.severity}">${b.severity}</span> ${esc(b.title)}</a><div class="muted">${esc(p.reason)}</div></li>` : '';
+    }).join('')}</ol>` : ''}
+    <div class="row no-print">${retry('↻ Regenerate')}</div>
+  </section>`;
+}
+
+function aiBox(ai) {
+  if (!ai) return '';
+  return `<div class="ai-box">
+      <div class="ai-head"><b>✦ AI summary</b><span class="badge ai-conf-${esc(ai.confidence)}" title="How strongly the evidence supports this">${esc(ai.confidence)} confidence</span></div>
+      <p>${richText(ai.summary)}</p>
+      <h4>Likely cause</h4><p>${richText(ai.likelyCause)}</p>
+      <h4>How to fix</h4><div class="ai-fix">${richText(ai.fixHint)}</div>
+    </div>`;
 }
 
 function bugMedia(b) {
@@ -314,16 +376,17 @@ function bugMedia(b) {
 }
 
 function bugCard(b) {
-  return `<details class="bug" style="--sev:${SEV_COLOR[b.severity]}">
+  return `<details class="bug" id="bug-${esc(b.id)}" style="--sev:${SEV_COLOR[b.severity]}">
     <summary>
       <span class="badge ${b.severity}">${b.severity}</span>
-      <span class="t">${esc(b.title)}</span>
+      <span class="t">${esc(b.title)}${b.ai ? `<span class="ai-line">${esc(b.ai.summary)}</span>` : ''}</span>
       <span class="where">${esc(b.category)}${b.viewport ? ` · ${esc(b.viewport)}` : ''}</span>
       ${b.video ? '<span class="has-video" title="Has a reproduction video" aria-label="Has video">🎬</span>' : ''}
       ${b.verified ? '' : '<span class="badge warn" title="Did not reproduce on the second run">flaky?</span>'}
     </summary>
     <div class="bug-body">
       <div>
+        ${aiBox(b.ai)}
         <h4>Page</h4><p class="mono" style="word-break:break-all">${esc(b.pageUrl)}</p>
         <h4>Steps to reproduce</h4><ol>${b.steps.map((st) => `<li>${esc(st)}</li>`).join('')}</ol><br>
         <h4>Expected</h4><p>${esc(b.expected)}</p>

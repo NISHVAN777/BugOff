@@ -21,6 +21,21 @@ Every finding is **re-run in a fresh browser** before it is reported. Bugs that 
 
 Clips are a few seconds and roughly 100 KB each. Bugs on the same page share one clip. Set `BUGOFF_RECORD_VIDEO=false` to turn recording off.
 
+## AI summaries and fix hints
+
+After a run, BugOff sends the verified bugs to Claude (`claude-opus-5-5`) in one request and adds to the report:
+
+- an **overview** for product owners and the **three bugs to fix first**, with reasons;
+- per bug, a **plain-language summary**, the **likely cause**, a **fix hint** (often with a CSS or code snippet), and a **confidence** level.
+
+To make the hints specific, the scanner records extra evidence: JavaScript stack traces with the source lines around the throw (same-origin code only), the offending element's HTML tag, and its key layout styles. Screenshots are attached for visual bugs only.
+
+The write-up shows in the dashboard, the Markdown report and "Copy as issue". It's labelled as AI-written; check it before acting.
+
+**Setup:** run `ant auth login` (or set `ANTHROPIC_API_KEY`) where BugOff runs. Without credentials the run still completes and the report says AI summaries aren't set up. Once credentials are in place, restart BugOff and click "Write AI summaries" on any finished run (`POST /api/runs/:id/ai`).
+
+**Data:** bug details (URLs, errors, HTML snippets, screenshots of visual bugs) go to the Claude API. Test-login usernames and the run's password are replaced with `<test account>` before sending. Set `BUGOFF_AI=false` to turn the feature off, or `BUGOFF_AI_MODEL` to pick another model. Server-side refusal fallbacks are enabled.
+
 ## Rules that protect users
 
 - **Domain verification is required** before any test run (file at `/.well-known/bugoff-verify.txt` or DNS TXT `bugoff-verify=<token>`), so BugOff can't be aimed at someone else's site.
@@ -62,6 +77,7 @@ Add an app with base URL `http://127.0.0.1:5050`, verify it (localhost is auto-v
 | `DELETE` | `/api/apps/:id/credentials/:credId` | Remove a test login |
 | `GET/POST` | `/api/apps/:id/runs` | List / start runs. Body `{ credentialId }`: a login id, `null` for no login, omitted for the first login |
 | `GET` | `/api/runs/:id` | Run status, summary and bugs |
+| `POST` | `/api/runs/:id/ai` | (Re)write the AI summaries for a finished run |
 | `GET` | `/api/runs/:id/report.md` | Markdown report |
 | `GET` | `/api/bugs/:id/issue` | Issue title and body for Jira / GitHub / Linear |
 
@@ -78,6 +94,7 @@ src/
   runner/engine.js     Playwright scan: login, crawl, checks, re-verification
   runner/queue.js      In-process run queue
   report.js            Markdown export
+  ai.js                Claude summaries and fix hints (structured output)
 public/                Dashboard (vanilla JS, no build step)
 examples/demo-site/    Target app with known bugs
 test/                  node:test suites
@@ -94,7 +111,6 @@ Branching: see [docs/BRANCHING.md](docs/BRANCHING.md) (`main` ← `develop` ← 
 ## Roadmap
 
 - User accounts and teams (the server binds to 127.0.0.1 until then)
-- AI-written bug summaries and fix hints
 - CI GitHub Action, Jira/Linear/GitHub push, Slack notifications
 - Run the same scan with every saved login and compare what each role can see
 - Saved user journeys, regression diff between runs, TOTP 2FA for test logins
