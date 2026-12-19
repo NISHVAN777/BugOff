@@ -111,8 +111,14 @@ async function renderApp(id) {
             <option value="">No login (public pages only)</option>
           </select>
         </label>
-        <button class="btn btn-primary btn-lg" id="run-btn" ${canRun ? '' : 'disabled'}>
-          ${active ? 'Run in progress…' : '▶ Start test run'}</button>
+        <div class="row run-actions">
+          <button class="btn btn-primary btn-lg" id="run-btn" ${canRun ? '' : 'disabled'}>
+            ${active ? 'Run in progress…' : '▶ Start test run'}</button>
+          ${logins.length ? `<button class="btn btn-lg" id="batch-btn" aria-describedby="batch-help" ${canRun ? '' : 'disabled'}>⇄ Compare every login</button>` : ''}
+        </div>
+        ${logins.length ? `<p class="muted batch-help" id="batch-help">Compare runs the same scan once per saved login, then shows what each one could open and which bugs each hit.</p>
+          <label class="check"><input type="checkbox" id="batch-public" ${canRun ? '' : 'disabled'} checked>
+          Also test as a visitor with no login <span class="muted">(${logins.length + 1} runs, one after another)</span></label>` : ''}
         ${!app.verified ? '<p>Verify the domain first.</p>' : !logins.length ? '<p>Optional: add a test login to test pages behind sign-in.</p>' : ''}
       </section>
     </div>
@@ -121,7 +127,8 @@ async function renderApp(id) {
     ${runs.length ? `<table class="runs"><thead><tr><th>Started</th><th>Tested as</th><th>Status</th><th>Score</th><th>Verified bugs</th><th>Pages</th></tr></thead><tbody>
       ${runs.map((r) => `<tr data-run="${esc(r.id)}">
         <td>${esc(fmtDate(r.createdAt))}</td>
-        <td class="mono">${r.credential ? esc(r.credential.username) : r.summary?.loggedIn ? '<span class="muted">test login</span>' : '<span class="muted">no login</span>'}</td>
+        <td class="mono">${r.credential ? esc(r.credential.username) : r.summary?.loggedIn ? '<span class="muted">test login</span>' : '<span class="muted">no login</span>'}
+          ${r.batchId ? `<a class="compare-link" href="#/batches/${esc(r.batchId)}" title="Open the login comparison this run belongs to">⇄ compare</a>` : ''}</td>
         <td>${runStatusBadge(r)}</td>
         <td class="mono">${r.summary ? `<b style="color:${scoreColor(r.summary.score)}">${r.summary.score}</b>/100` : '—'}</td>
         <td>${r.summary ? SEV.filter((s) => r.summary.bySeverity[s]).map((s) => `<span class="badge ${s}">${r.summary.bySeverity[s]} ${s}</span>`).join(' ') || '<span class="badge ok">none</span>' : '—'}</td>
@@ -148,7 +155,15 @@ async function renderApp(id) {
       location.hash = `#/runs/${run.id}`;
     } catch (err) { toast(err.message); }
   };
-  view.querySelectorAll('[data-run]').forEach((tr) => { tr.onclick = () => { location.hash = `#/runs/${tr.dataset.run}`; }; });
+  $('#batch-btn')?.addEventListener('click', async () => {
+    try {
+      const batch = await api('POST', `/api/apps/${id}/batches`, { includePublic: $('#batch-public').checked });
+      location.hash = `#/batches/${batch.id}`;
+    } catch (err) { toast(err.message); }
+  });
+  view.querySelectorAll('[data-run]').forEach((tr) => {
+    tr.onclick = (e) => { if (!e.target.closest('a')) location.hash = `#/runs/${tr.dataset.run}`; };
+  });
 
   view.querySelectorAll('[data-remove-login]').forEach((b) => {
     b.onclick = async () => {
@@ -420,6 +435,75 @@ newForm.addEventListener('submit', async (e) => {
   } catch (err) { $('.form-error', newForm).textContent = err.message; }
 });
 
+// ---------- Login comparison ("run with every login") ----------
+const OUTCOME = {
+  ok: (o) => `<span class="oc ok" title="Opened (HTTP ${esc(o.status)})">✓ ${esc(o.label)}</span>`,
+  redirect: (o) => `<span class="oc redirect" title="Redirected">↪ ${esc(o.to)}</span>`,
+  error: (o) => `<span class="oc error" title="Error response">✖ ${esc(o.label)}</span>`,
+  'not-reached': () => '<span class="oc none" title="No link led this login here">—</span>',
+};
+const who = (i) => (i.public ? `<span class="muted">${esc(i.label)}</span>` : esc(i.label));
+
+async function renderBatch(id, onlyDiff) {
+  const batch = await api('GET', `/api/batches/${id}`);
+  const app = await api('GET', `/api/apps/${batch.appId}`);
+  await renderSidebar(app.id);
+  const head = `<div class="page-head">
+      <div><a href="#/apps/${esc(app.id)}" class="muted no-print">← ${esc(app.name)}</a>
+        <h1 style="margin-top:6px">Login comparison</h1>
+        <div class="url">${esc(app.baseUrl)} · ${esc(fmtDate(batch.createdAt))} · ${batch.runs.length} runs</div></div>
+    </div>`;
+  const runLabel = (r) => (r.credential ? esc(r.credential.username) : '<span class="muted">Visitor (no login)</span>');
+
+  if (!batch.comparison) {
+    view.innerHTML = `${head}<div class="card batch-progress">
+      <p class="muted">Each login gets its own full scan, one after another. The comparison appears when all of them finish.</p>
+      ${batch.runs.map((r) => `<div class="batch-run">
+        ${r.status === 'running' ? '<div class="spinner sm"></div>' : runStatusBadge(r)}
+        <b class="mono">${runLabel(r)}</b>
+        <span class="muted mono">${r.status === 'running' ? esc(r.progress || '') : r.status === 'queued' ? 'waiting' : ''}</span>
+      </div>`).join('')}</div>`;
+    pollTimer = setTimeout(() => renderBatch(id, onlyDiff), 2000);
+    return;
+  }
+
+  const c = batch.comparison;
+  const failed = batch.runs.filter((r) => r.status === 'failed');
+  const show = onlyDiff ?? c.totals.pagesThatDiffer > 0;
+  const rows = show ? c.pages.filter((p) => p.differs) : c.pages;
+  const cols = c.identities;
+
+  view.innerHTML = `${head}
+    <div class="who-grid">${cols.map((i) => `<a class="card who" href="#/runs/${esc(i.runId)}">
+      <div class="mono who-name">${who(i)}</div>
+      <div class="who-score" style="color:${scoreColor(i.score)}">${i.score}<span class="muted">/100</span></div>
+      <div class="muted">${i.verified} verified bug${i.verified === 1 ? '' : 's'} · ${i.public ? 'no login' : i.loggedIn ? 'signed in' : '<b style="color:var(--critical)">could not sign in</b>'}</div>
+      <div class="muted who-open">Open report →</div></a>`).join('')}</div>
+    ${failed.length ? `<div class="card"><b>${failed.length} run${failed.length === 1 ? '' : 's'} failed and ${failed.length === 1 ? 'is' : 'are'} left out:</b>
+      ${failed.map((r) => `<div class="mono muted">${runLabel(r)}: ${esc(r.error)}</div>`).join('')}</div>` : ''}
+
+    <section class="card">
+      <h3>What's different</h3>
+      ${c.highlights.length ? `<ul class="highlights">${c.highlights.map((h) => `<li class="hl-${esc(h.kind)}">${h.severity ? `<span class="badge ${esc(h.severity)}">${esc(h.severity)}</span> ` : ''}${esc(h.text)}</li>`).join('')}</ul>`
+        : '<p class="muted">Every login opened the same pages and ran into the same bugs.</p>'}
+    </section>
+
+    <div class="section-title row-between"><span>What each login can open <span class="muted">· ${c.totals.pagesThatDiffer} of ${c.totals.pages} pages differ</span></span>
+      <label class="check no-print"><input type="checkbox" id="only-diff" ${show ? 'checked' : ''}> Only pages that differ</label></div>
+    ${rows.length ? `<div class="table-wrap"><table class="matrix"><thead><tr><th>Page</th>${cols.map((i) => `<th class="mono">${who(i)}</th>`).join('')}</tr></thead><tbody>
+      ${rows.map((p) => `<tr class="${p.differs ? 'differs' : ''}"><td class="mono">${esc(p.path)}</td>${cols.map((i) => `<td>${OUTCOME[p.results[i.runId].kind](p.results[i.runId])}</td>`).join('')}</tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted">No pages differ between logins.</p>'}
+    <p class="muted legend">✓ opened · ↪ redirected (often to the login page) · ✖ error or access denied · — no link led there</p>
+
+    <div class="section-title">Bugs by login <span class="muted">· ${c.totals.bugs - c.totals.sharedBugs} only some logins hit, ${c.totals.sharedBugs} everyone hit</span></div>
+    ${c.bugs.length ? `<div class="table-wrap"><table class="matrix"><thead><tr><th>Bug</th>${cols.map((i) => `<th class="mono">${who(i)}</th>`).join('')}</tr></thead><tbody>
+      ${c.bugs.map((b) => `<tr class="${b.everyone ? '' : 'differs'}"><td><span class="badge ${esc(b.severity)}">${esc(b.severity)}</span> ${esc(b.title)} <span class="muted mono bug-path">${esc(b.path)}</span></td>
+        ${cols.map((i) => `<td>${b.found[i.runId] ? `<a class="oc error" href="#/runs/${esc(i.runId)}" title="Open this login's report">● found</a>` : '<span class="oc none">—</span>'}</td>`).join('')}</tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted">No verified bugs in any run. 🎉</p>'}`;
+
+  $('#only-diff').onchange = (e) => renderBatch(id, e.target.checked);
+}
+
 // ---------- Router ----------
 async function route() {
   clearTimeout(pollTimer);
@@ -427,6 +511,7 @@ async function route() {
   try {
     if (kind === 'apps' && id) await renderApp(id);
     else if (kind === 'runs' && id) await renderRun(id);
+    else if (kind === 'batches' && id) await renderBatch(id);
     else await renderHome();
   } catch (err) {
     view.innerHTML = `<div class="empty"><h1>Something went wrong</h1><p>${esc(err.message)}</p><a class="btn" href="#/">Back</a></div>`;

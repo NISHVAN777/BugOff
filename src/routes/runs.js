@@ -3,12 +3,14 @@ import { newId, decrypt } from '../crypto.js';
 import { serializeApp } from './apps.js';
 import { HttpError } from '../errors.js';
 import { runToMarkdown, bugToMarkdown } from '../report.js';
+import { compareRuns } from '../compare.js';
 
 const serializeRun = (r) => ({
   id: r.id, appId: r.app_id, status: r.status, progress: r.progress, error: r.error,
   credential: r.credential_username ? { id: r.credential_id, username: r.credential_username } : null,
   summary: r.summary ? JSON.parse(r.summary) : null,
   ai: r.ai ? JSON.parse(r.ai) : null,
+  batchId: r.batch_id ?? null,
   createdAt: r.created_at, startedAt: r.started_at, finishedAt: r.finished_at,
 });
 const serializeBug = (b) => ({
@@ -34,11 +36,16 @@ export function runsRoutes(queue) {
     const bugsOf = (runId) => db.prepare(`SELECT * FROM bugs WHERE run_id = ?
       ORDER BY verified DESC, CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END`).all(runId).map(serializeBug);
 
-    r.post('/apps/:id/runs', (req, res) => {
-      const a = getApp(req.params.id);
+    const startableApp = (id) => {
+      const a = getApp(id);
       if (!a.verified_at) throw new HttpError(403, 'Verify that you own this domain before running tests.');
       const active = db.prepare("SELECT id FROM runs WHERE app_id = ? AND status IN ('queued', 'running')").get(a.id);
       if (active) throw new HttpError(409, 'A run for this app is already in progress.');
+      return a;
+    };
+
+    r.post('/apps/:id/runs', (req, res) => {
+      const a = startableApp(req.params.id);
       // Which saved login to test with. Omitted → the first saved login; null → public pages only.
       const body = req.body ?? {};
       let cred = null;
@@ -55,6 +62,42 @@ export function runsRoutes(queue) {
       queue.enqueue(id);
       res.status(202).json(serializeRun(getRun(id)));
     });
+
+    // Run the same scan once per saved login (and, by default, once as a visitor with no login),
+    // then compare what each could open and which bugs each hit. Runs go through the queue one by one.
+    r.post('/apps/:id/batches', (req, res) => {
+      const body = req.body ?? {};
+      if (body.includePublic !== undefined && typeof body.includePublic !== 'boolean') throw new HttpError(400, 'includePublic must be true or false');
+      const a = startableApp(req.params.id);
+      const logins = db.prepare('SELECT id, username FROM credentials WHERE app_id = ? ORDER BY created_at, rowid').all(a.id);
+      if (!logins.length) throw new HttpError(409, 'Add at least one test login to compare logins.');
+      const batchId = newId('batch');
+      const who = [...(body.includePublic === false ? [] : [null]), ...logins];
+      const insert = db.prepare('INSERT INTO runs (id, app_id, progress, credential_id, credential_username, batch_id) VALUES (?, ?, ?, ?, ?, ?)');
+      const ids = who.map((c) => {
+        const id = newId('run');
+        insert.run(id, a.id, 'Queued', c?.id ?? null, c?.username ?? null, batchId);
+        return id;
+      });
+      ids.forEach((id) => queue.enqueue(id));
+      res.status(202).json(batchView(batchId));
+    });
+
+    const batchView = (batchId) => {
+      const rows = db.prepare('SELECT * FROM runs WHERE batch_id = ? ORDER BY created_at, rowid').all(batchId);
+      if (!rows.length) throw new HttpError(404, 'Comparison not found');
+      const runs = rows.map(serializeRun);
+      const finished = runs.every((x) => ['completed', 'failed'].includes(x.status));
+      const status = !finished ? (runs.some((x) => x.status === 'running') ? 'running' : 'queued')
+        : runs.some((x) => x.status === 'completed') ? 'completed' : 'failed';
+      return {
+        id: batchId, appId: rows[0].app_id, status, createdAt: rows[0].created_at,
+        runs,
+        comparison: finished ? compareRuns(runs.map((x) => ({ ...x, bugs: x.status === 'completed' ? bugsOf(x.id) : [] }))) : null,
+      };
+    };
+
+    r.get('/batches/:id', (req, res) => res.json(batchView(req.params.id)));
 
     r.get('/apps/:id/runs', (req, res) => {
       getApp(req.params.id);

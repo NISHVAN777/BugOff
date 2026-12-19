@@ -21,6 +21,7 @@ function migrate(db) {
   if (hasTable(db, 'bugs') && !hasColumn(db, 'bugs', 'video')) db.exec('ALTER TABLE bugs ADD COLUMN video TEXT');
   if (hasTable(db, 'bugs') && !hasColumn(db, 'bugs', 'ai')) db.exec('ALTER TABLE bugs ADD COLUMN ai TEXT');
   if (hasTable(db, 'runs') && !hasColumn(db, 'runs', 'ai')) db.exec('ALTER TABLE runs ADD COLUMN ai TEXT');
+  if (hasTable(db, 'runs') && !hasColumn(db, 'runs', 'batch_id')) db.exec('ALTER TABLE runs ADD COLUMN batch_id TEXT');
   if (hasTable(db, 'runs') && !hasColumn(db, 'runs', 'credential_id')) {
     db.exec('ALTER TABLE runs ADD COLUMN credential_id TEXT REFERENCES credentials(id) ON DELETE SET NULL');
     db.exec('ALTER TABLE runs ADD COLUMN credential_username TEXT');
@@ -72,6 +73,7 @@ ${CREDENTIALS_DDL}
       credential_id       TEXT REFERENCES credentials(id) ON DELETE SET NULL,
       credential_username TEXT,
       ai                  TEXT,
+      batch_id            TEXT, -- set when the run is one of a "run with every login" comparison
       created_at   TEXT NOT NULL DEFAULT (datetime('now')),
       started_at   TEXT,
       finished_at  TEXT
@@ -96,6 +98,8 @@ ${CREDENTIALS_DDL}
       verified      INTEGER NOT NULL DEFAULT 0,
       UNIQUE (run_id, fingerprint)
     );
+
+    CREATE INDEX IF NOT EXISTS runs_batch ON runs (batch_id);
   `);
   return db;
 }

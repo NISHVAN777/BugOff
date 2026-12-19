@@ -21,6 +21,17 @@ Every finding is **re-run in a fresh browser** before it is reported. Bugs that 
 
 Clips are a few seconds and roughly 100 KB each. Bugs on the same page share one clip. Set `BUGOFF_RECORD_VIDEO=false` to turn recording off.
 
+## Compare every login
+
+"⇄ Compare every login" runs the same scan once per saved login, plus once as a visitor with no login (optional), one after another. When all of them finish, the comparison shows:
+
+- each login's score and bug count, linking to its full report;
+- **What's different**, in plain words: pages only some logins could open (and what the others got: a redirect to the login page, a 403, or no link to it), logins that could not sign in, and bugs only some logins hit;
+- **What each login can open**: every page any login reached, with ✓ opened, ↪ redirected, ✖ error/denied or — not reached, per login;
+- **Bugs by login**: every verified bug, matched across runs, and which logins hit it.
+
+The demo site has a second role for trying this: `admin@demo.test` / `admin-pass` also sees an Admin page with its own bugs.
+
 ## AI summaries and fix hints
 
 After a run, BugOff sends the verified bugs to Claude (`claude-opus-5-5`) in one request and adds to the report:
@@ -59,7 +70,7 @@ npm start                            # http://127.0.0.1:4000
 Try it against the bundled demo site, which has planted bugs:
 
 ```bash
-npm run demo-site                    # http://127.0.0.1:5050, login qa@demo.test / demo-pass
+npm run demo-site                    # http://127.0.0.1:5050, logins qa@demo.test / demo-pass, admin@demo.test / admin-pass
 ```
 
 Add an app with base URL `http://127.0.0.1:5050`, verify it (localhost is auto-verified in dev), add the test login with login page `/login`, choose it under "Test as", and start a run.
@@ -76,6 +87,8 @@ Add an app with base URL `http://127.0.0.1:5050`, verify it (localhost is auto-v
 | `GET/POST` | `/api/apps/:id/credentials` | List the app's test logins / add one |
 | `DELETE` | `/api/apps/:id/credentials/:credId` | Remove a test login |
 | `GET/POST` | `/api/apps/:id/runs` | List / start runs. Body `{ credentialId }`: a login id, `null` for no login, omitted for the first login |
+| `POST` | `/api/apps/:id/batches` | Run the same scan with every saved login. Body `{ includePublic }` (default `true`) adds a no-login run |
+| `GET` | `/api/batches/:id` | Status of each run and, once all finish, the comparison |
 | `GET` | `/api/runs/:id` | Run status, summary and bugs |
 | `POST` | `/api/runs/:id/ai` | (Re)write the AI summaries for a finished run |
 | `GET` | `/api/runs/:id/report.md` | Markdown report |
@@ -95,6 +108,7 @@ src/
   runner/queue.js      In-process run queue
   report.js            Markdown export
   ai.js                Claude summaries and fix hints (structured output)
+  compare.js           Compares the runs of a "compare every login" batch
 public/                Dashboard (vanilla JS, no build step)
 examples/demo-site/    Target app with known bugs
 test/                  node:test suites
@@ -112,6 +126,6 @@ Branching: see [docs/BRANCHING.md](docs/BRANCHING.md) (`main` ← `develop` ← 
 
 - User accounts and teams (the server binds to 127.0.0.1 until then)
 - CI GitHub Action, Jira/Linear/GitHub push, Slack notifications
-- Run the same scan with every saved login and compare what each role can see
+- Access probe: retry pages one login found with every other login, to catch pages a lower role can open by URL
 - Saved user journeys, regression diff between runs, TOTP 2FA for test logins
 - Redis-backed worker pool for parallel runs
