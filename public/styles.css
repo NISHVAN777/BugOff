@@ -170,3 +170,31 @@ select { width: 100%; max-width: 100%; background: var(--bg); color: var(--text)
 code { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
 .ai-code { font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; overflow-x: auto; white-space: pre; margin: 6px 0; }
 @media print { .ai-panel, .ai-box { background: #fff; border-color: #ccc; } .ai-head b { color: #5b21b6; } }
+
+/* Login comparison */
+.run-actions { gap: 10px; flex-wrap: wrap; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 10px; cursor: pointer; }
+.compare-link { margin-left: 8px; font-size: 12px; white-space: nowrap; }
+.batch-progress { display: flex; flex-direction: column; gap: 12px; }
+.batch-run { display: flex; align-items: center; gap: 12px; }
+.spinner.sm { width: 18px; height: 18px; border-width: 2px; }
+.who-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
+.who { text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 4px; transition: border-color .15s; }
+.who:hover { border-color: var(--accent); }
+.who-name { font-weight: 600; word-break: break-all; }
+.who-score { font: 700 28px var(--mono); }
+.who-score span { font-size: 14px; font-weight: 400; }
+.who-open { margin-top: 6px; font-size: 12px; }
+.highlights { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.row-between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.row-between .check { margin: 0; text-transform: none; letter-spacing: 0; font-family: inherit; }
+.table-wrap { overflow-x: auto; }
+.matrix { width: 100%; border-collapse: collapse; font-size: 13px; }
+.matrix th, .matrix td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.matrix th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.matrix tr.differs td:first-child { box-shadow: inset 3px 0 var(--medium); }
+.oc { font-family: var(--mono); font-size: 12px; white-space: nowrap; text-decoration: none; }
+.oc.ok { color: var(--ok); } .oc.redirect { color: var(--medium); } .oc.error { color: var(--critical); } .oc.none { color: var(--muted); }
+.legend { font-size: 12px; margin: 8px 0 24px; }
+.batch-help { font-size: 13px; margin: 10px 0 0; }
+.bug-path { font-size: 12px; margin-left: 4px; }
