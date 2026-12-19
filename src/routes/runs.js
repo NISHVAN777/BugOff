@@ -1,5 +1,5 @@
 import express from 'express';
-import { newId } from '../crypto.js';
+import { newId, decrypt } from '../crypto.js';
 import { serializeApp } from './apps.js';
 import { HttpError } from '../errors.js';
 import { runToMarkdown, bugToMarkdown } from '../report.js';
@@ -8,12 +8,14 @@ const serializeRun = (r) => ({
   id: r.id, appId: r.app_id, status: r.status, progress: r.progress, error: r.error,
   credential: r.credential_username ? { id: r.credential_id, username: r.credential_username } : null,
   summary: r.summary ? JSON.parse(r.summary) : null,
+  ai: r.ai ? JSON.parse(r.ai) : null,
   createdAt: r.created_at, startedAt: r.started_at, finishedAt: r.finished_at,
 });
 const serializeBug = (b) => ({
   id: b.id, fingerprint: b.fingerprint, category: b.category, severity: b.severity, title: b.title,
   pageUrl: b.page_url, viewport: b.viewport, steps: JSON.parse(b.steps), expected: b.expected, actual: b.actual,
   evidence: JSON.parse(b.evidence), screenshot: b.screenshot, video: b.video, verified: Boolean(b.verified),
+  ai: b.ai ? JSON.parse(b.ai) : null,
 });
 
 export function runsRoutes(queue) {
@@ -62,6 +64,17 @@ export function runsRoutes(queue) {
     r.get('/runs/:id', (req, res) => {
       const run = getRun(req.params.id);
       res.json({ ...serializeRun(run), bugs: bugsOf(run.id) });
+    });
+
+    // (Re)generate AI summaries, e.g. after Claude credentials were set up. Runs in the background.
+    r.post('/runs/:id/ai', (req, res) => {
+      const run = getRun(req.params.id);
+      if (run.status !== 'completed') throw new HttpError(409, 'The run has not finished yet');
+      if (!queue.aiEnabled) throw new HttpError(409, 'AI summaries are turned off on this server (BUGOFF_AI=false)');
+      if (queue.enriching.has(run.id)) throw new HttpError(409, 'AI summaries are already being written');
+      const cred = run.credential_id ? db.prepare('SELECT secret_enc FROM credentials WHERE id = ?').get(run.credential_id) : null;
+      queue.enrich(run.id, { password: cred ? decrypt(cred.secret_enc) : null });
+      res.status(202).json({ status: 'running' });
     });
 
     r.get('/runs/:id/report.md', (req, res) => {

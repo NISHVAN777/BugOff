@@ -42,6 +42,9 @@ export const config = {
   maxPages: Number(process.env.BUGOFF_MAX_PAGES || 25),
   // Record a video clip of each bug being reproduced (WebM, a few seconds each).
   recordVideo: (process.env.BUGOFF_RECORD_VIDEO ?? 'true') === 'true',
+  // AI-written summaries and fix hints (Claude). Needs ANTHROPIC_API_KEY or an `ant auth login` profile.
+  ai: (process.env.BUGOFF_AI ?? 'true') === 'true',
+  aiModel: process.env.BUGOFF_AI_MODEL || 'claude-opus-5-5',
   secretKey: loadSecretKey(),
 };
 fs.mkdirSync(config.artifactsDir, { recursive: true });
