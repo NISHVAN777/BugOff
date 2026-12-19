@@ -37,6 +37,7 @@ test('v0.1 databases (one login per app) migrate without losing the login', () =
   assert.ok(db.prepare('PRAGMA table_info(bugs)').all().some((c) => c.name === 'video'), 'bugs.video column added');
   assert.ok(db.prepare('PRAGMA table_info(bugs)').all().some((c) => c.name === 'ai'), 'bugs.ai column added');
   assert.ok(db.prepare('PRAGMA table_info(runs)').all().some((c) => c.name === 'ai'), 'runs.ai column added');
+  assert.ok(db.prepare('PRAGMA table_info(runs)').all().some((c) => c.name === 'batch_id'), 'runs.batch_id column added');
   db.close();
   openDb(file).close(); // second open is a no-op
 });
