@@ -5,6 +5,8 @@ import { config, ROOT } from './config.js';
 import { openDb } from './db.js';
 import { appsRouter, HttpError } from './routes/apps.js';
 import { credentialRouter } from './routes/credential.js';
+import { runsRoutes } from './routes/runs.js';
+import { RunQueue } from './runner/queue.js';
 
 export function createServer({ db = openDb(), extraRoutes = [] } = {}) {
   const app = express();
@@ -36,7 +38,8 @@ export function createServer({ db = openDb(), extraRoutes = [] } = {}) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  createServer().listen(config.port, config.host, () => {
+  const db = openDb();
+  createServer({ db, extraRoutes: [runsRoutes(new RunQueue(db))] }).listen(config.port, config.host, () => {
     console.log(`BugOff running at http://${config.host}:${config.port}`);
   });
 }
