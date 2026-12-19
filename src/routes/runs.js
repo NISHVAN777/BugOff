@@ -13,7 +13,7 @@ const serializeRun = (r) => ({
 const serializeBug = (b) => ({
   id: b.id, fingerprint: b.fingerprint, category: b.category, severity: b.severity, title: b.title,
   pageUrl: b.page_url, viewport: b.viewport, steps: JSON.parse(b.steps), expected: b.expected, actual: b.actual,
-  evidence: JSON.parse(b.evidence), screenshot: b.screenshot, verified: Boolean(b.verified),
+  evidence: JSON.parse(b.evidence), screenshot: b.screenshot, video: b.video, verified: Boolean(b.verified),
 });
 
 export function runsRoutes(queue) {
@@ -76,7 +76,8 @@ export function runsRoutes(queue) {
       const row = db.prepare('SELECT * FROM bugs WHERE id = ?').get(req.params.id);
       if (!row) throw new HttpError(404, 'Bug not found');
       const b = serializeBug(row);
-      res.json({ title: `[BugOff] ${b.title}`, body: bugToMarkdown(b) + '\n\n_Reported by BugOff_' });
+      const base = `${req.protocol}://${req.get('host')}/artifacts`;
+      res.json({ title: `[BugOff] ${b.title}`, body: bugToMarkdown(b, { screenshotBase: base }) + '\n\n_Reported by BugOff_' });
     });
 
     app.use('/api', r);

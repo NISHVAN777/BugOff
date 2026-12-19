@@ -302,12 +302,24 @@ async function renderRun(id, filter = 'verified') {
   });
 }
 
+function bugMedia(b) {
+  const shot = b.screenshot ? `/artifacts/${esc(b.screenshot)}` : '';
+  const video = b.video ? `/artifacts/${esc(b.video)}` : '';
+  return [
+    video ? `<div class="media no-print"><h4>Reproduction video</h4>
+      <video controls preload="metadata" playsinline ${shot ? `poster="${shot}"` : ''} src="${video}" aria-label="Video of BugOff reproducing: ${esc(b.title)}"></video>
+      <a class="muted media-link" href="${video}" download>⬇ Download clip</a></div>` : '',
+    shot ? `<div class="media"><h4>Screenshot</h4><a href="${shot}" target="_blank" rel="noopener"><img src="${shot}" alt="Screenshot of: ${esc(b.title)}" loading="lazy"></a></div>` : '',
+  ].join('');
+}
+
 function bugCard(b) {
   return `<details class="bug" style="--sev:${SEV_COLOR[b.severity]}">
     <summary>
       <span class="badge ${b.severity}">${b.severity}</span>
       <span class="t">${esc(b.title)}</span>
       <span class="where">${esc(b.category)}${b.viewport ? ` · ${esc(b.viewport)}` : ''}</span>
+      ${b.video ? '<span class="has-video" title="Has a reproduction video" aria-label="Has video">🎬</span>' : ''}
       ${b.verified ? '' : '<span class="badge warn" title="Did not reproduce on the second run">flaky?</span>'}
     </summary>
     <div class="bug-body">
@@ -318,7 +330,7 @@ function bugCard(b) {
         <h4>Actual</h4><p>${esc(b.actual)}</p>
         <button class="btn no-print" data-copy="${esc(b.id)}">Copy as issue</button>
       </div>
-      <div>${b.screenshot ? `<h4>Screenshot</h4><a href="/artifacts/${esc(b.screenshot)}" target="_blank" rel="noopener"><img src="/artifacts/${esc(b.screenshot)}" alt="Screenshot of: ${esc(b.title)}" loading="lazy"></a>` : ''}</div>
+      <div>${bugMedia(b)}</div>
     </div>
   </details>`;
 }

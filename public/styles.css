@@ -144,3 +144,9 @@ input.invalid { border-color: var(--critical); }
 .cred-box .btn-danger { padding: 4px 9px; }
 select { width: 100%; max-width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; font: 14px var(--sans); }
 [hidden] { display: none !important; }
+
+/* Bug videos */
+.media + .media { margin-top: 14px; }
+.bug-body video { width: 100%; border-radius: 8px; border: 1px solid var(--line); background: #000; display: block; }
+.media-link { font-size: 12px; display: inline-block; margin-top: 4px; }
+.has-video { font-size: 14px; }

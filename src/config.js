@@ -40,6 +40,8 @@ export const config = {
   artifactsDir: path.join(DATA_DIR, 'artifacts'),
   allowLocalhost: (process.env.BUGOFF_ALLOW_LOCALHOST ?? 'true') === 'true',
   maxPages: Number(process.env.BUGOFF_MAX_PAGES || 25),
+  // Record a video clip of each bug being reproduced (WebM, a few seconds each).
+  recordVideo: (process.env.BUGOFF_RECORD_VIDEO ?? 'true') === 'true',
   secretKey: loadSecretKey(),
 };
 fs.mkdirSync(config.artifactsDir, { recursive: true });
