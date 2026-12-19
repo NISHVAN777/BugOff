@@ -156,7 +156,7 @@ export class Scan {
         const shot = await this.screenshot(page, 'login-failed');
         this.add({
           kind: 'login', category: 'Functional', severity: 'critical',
-          title: 'Login with the test credential failed',
+          title: `Login failed for test account "${this.credential.username}"`,
           pageUrl: page.url(), viewport: 'desktop',
           steps: [`Open ${target}`, `Enter username "${this.credential.username}" and the saved password`, 'Submit the form'],
           expected: 'The user is signed in and leaves the login page.',

@@ -28,7 +28,7 @@ export function runToMarkdown({ app, run, bugs }, opts) {
     `- **Target:** ${app.baseUrl}`,
     `- **Run:** ${run.id} · finished ${run.finishedAt ?? '-'} UTC`,
     `- **Quality score:** ${s.score}/100`,
-    `- **Pages tested:** ${s.pagesTested} across ${s.viewports.join(', ')} · logged in: ${s.loggedIn ? 'yes' : 'no'}`,
+    `- **Pages tested:** ${s.pagesTested} across ${s.viewports.join(', ')} · logged in: ${s.loggedIn ? `yes, as ${run.credential?.username ?? 'test login'}` : 'no'}`,
     `- **Verified bugs:** ${s.verified} (critical ${s.bySeverity.critical}, high ${s.bySeverity.high}, medium ${s.bySeverity.medium}, low ${s.bySeverity.low}) · needs review: ${s.needsReview}`,
     '',
     '## Verified bugs',

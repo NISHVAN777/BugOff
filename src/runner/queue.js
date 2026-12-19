@@ -27,10 +27,12 @@ export class RunQueue {
     const { db } = this;
     const run = db.prepare('SELECT * FROM runs WHERE id = ?').get(runId);
     const appRow = db.prepare('SELECT * FROM apps WHERE id = ?').get(run.app_id);
-    const cred = db.prepare('SELECT * FROM credentials WHERE app_id = ?').get(run.app_id);
+    const cred = run.credential_id ? db.prepare('SELECT * FROM credentials WHERE id = ?').get(run.credential_id) : null;
     const setProgress = db.prepare('UPDATE runs SET progress = ? WHERE id = ?');
     db.prepare("UPDATE runs SET status = 'running', started_at = datetime('now') WHERE id = ?").run(runId);
     try {
+      // credential_id is set to NULL if the login is deleted; credential_username remembers it was chosen.
+      if (run.credential_username && !cred) throw new Error(`The test login "${run.credential_username}" was removed before the run started`);
       const scan = new this.ScanClass({
         app: { baseUrl: appRow.base_url, avoidPaths: JSON.parse(appRow.avoid_paths) },
         // Decrypted only here, in memory, for the duration of the run.

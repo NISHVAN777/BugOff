@@ -17,7 +17,7 @@ export function createServer({ db = openDb(), extraRoutes = [] } = {}) {
   });
 
   // Credential route is mounted first with its own tiny JSON limit.
-  app.use('/api/apps/:id/credential', credentialRouter(db));
+  app.use('/api/apps/:id/credentials', credentialRouter(db));
   app.use(express.json({ limit: '64kb' }));
   app.use('/api/apps', appsRouter(db));
   for (const mount of extraRoutes) mount(app, db);

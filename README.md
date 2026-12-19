@@ -1,6 +1,6 @@
 # BugOff
 
-**Automated QA for web apps.** Register your staging app, prove you own the domain, add **one** test login, and BugOff crawls the app on desktop, tablet and mobile, then produces a verified bug report with steps to reproduce and highlighted screenshots.
+**Automated QA for web apps.** Register your staging app, prove you own the domain, add test logins (one at a time, e.g. one per role), pick which one to test as, and BugOff crawls the app on desktop, tablet and mobile, then produces a verified bug report with steps to reproduce and highlighted screenshots.
 
 ## What it finds
 
@@ -16,11 +16,11 @@ Every finding is **re-run in a fresh browser** before it is reported. Bugs that 
 ## Rules that protect users
 
 - **Domain verification is required** before any test run (file at `/.well-known/bugoff-verify.txt` or DNS TXT `bugoff-verify=<token>`), so BugOff can't be aimed at someone else's site.
-- **One test credential per app, added one at a time.**
-  - The API accepts a single `{ username, password, loginUrl? }` object. Arrays, extra fields and usernames containing lists of IDs (commas, semicolons, spaces, new lines) are rejected.
-  - A second credential returns `409`. Remove the existing one to replace it.
-  - The database enforces it too: `credentials.app_id` is the primary key.
-  - The dashboard blocks typing or pasting multiple IDs and hides the form once a login is saved.
+- **Several test logins per app (up to 10), added one at a time.**
+  - Each request adds exactly one `{ label?, username, password, loginUrl? }` object. Arrays, extra fields and usernames containing lists of IDs (commas, semicolons, spaces, new lines) are rejected with `400`. There is no bulk import.
+  - The same username can't be saved twice for an app (case-insensitive, also enforced by a DB unique index). An 11th login returns `409`.
+  - The dashboard blocks typing or pasting multiple IDs; after saving, the form collapses behind "+ Add another login".
+  - Each run uses one login, chosen in the dashboard ("Test as"), or none for public pages only.
 - Passwords are encrypted with AES-256-GCM, never returned by the API, and decrypted only in memory during a run.
 - The crawler stays on the app's origin, skips `logout`/`delete`-style links and any "paths to avoid", and never submits forms other than the login.
 
@@ -39,7 +39,7 @@ Try it against the bundled demo site, which has planted bugs:
 npm run demo-site                    # http://127.0.0.1:5050, login qa@demo.test / demo-pass
 ```
 
-Add an app with base URL `http://127.0.0.1:5050`, verify it (localhost is auto-verified in dev), add the test login with login page `/login`, and start a run.
+Add an app with base URL `http://127.0.0.1:5050`, verify it (localhost is auto-verified in dev), add the test login with login page `/login`, choose it under "Test as", and start a run.
 
 > On Windows machines where Smart App Control blocks Playwright's bundled Chromium (`spawn UNKNOWN`), set `BUGOFF_BROWSER_CHANNEL=msedge`.
 
@@ -50,8 +50,9 @@ Add an app with base URL `http://127.0.0.1:5050`, verify it (localhost is auto-v
 | `GET/POST` | `/api/apps` | List / create apps |
 | `GET/DELETE` | `/api/apps/:id` | Get / delete an app |
 | `POST` | `/api/apps/:id/verify` | Check domain ownership |
-| `GET/POST/DELETE` | `/api/apps/:id/credential` | The app's single test login |
-| `GET/POST` | `/api/apps/:id/runs` | List / start runs |
+| `GET/POST` | `/api/apps/:id/credentials` | List the app's test logins / add one |
+| `DELETE` | `/api/apps/:id/credentials/:credId` | Remove a test login |
+| `GET/POST` | `/api/apps/:id/runs` | List / start runs. Body `{ credentialId }`: a login id, `null` for no login, omitted for the first login |
 | `GET` | `/api/runs/:id` | Run status, summary and bugs |
 | `GET` | `/api/runs/:id/report.md` | Markdown report |
 | `GET` | `/api/bugs/:id/issue` | Issue title and body for Jira / GitHub / Linear |
@@ -64,7 +65,8 @@ src/
   config.js, db.js     Settings and SQLite schema (node:sqlite)
   crypto.js            AES-256-GCM credential encryption
   verify.js            Domain ownership checks
-  routes/              apps, credential (single-login rules), runs
+  routes/              apps, credential (one-at-a-time login rules), runs
+  errors.js            HttpError
   runner/engine.js     Playwright scan: login, crawl, checks, re-verification
   runner/queue.js      In-process run queue
   report.js            Markdown export
@@ -86,5 +88,6 @@ Branching: see [docs/BRANCHING.md](docs/BRANCHING.md) (`main` ← `develop` ← 
 - User accounts and teams (the server binds to 127.0.0.1 until then)
 - AI-written bug summaries and fix hints
 - Video recording per bug, CI GitHub Action, Jira/Linear/GitHub push, Slack notifications
+- Run the same scan with every saved login and compare what each role can see
 - Saved user journeys, regression diff between runs, TOTP 2FA for test logins
 - Redis-backed worker pool for parallel runs

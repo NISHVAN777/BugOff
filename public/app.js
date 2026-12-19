@@ -56,15 +56,22 @@ async function renderHome() {
 }
 
 // ---------- App ----------
+const MAX_LOGINS = 10;
+
 async function renderApp(id) {
-  // Keep whatever the user has typed in the login form across re-renders (verify, polling).
+  // Keep what the user typed / picked across re-renders (verify, polling, saving another login).
   const oldForm = $('#cred-form');
-  const draft = oldForm && oldForm.dataset.appId === id
-    ? { username: oldForm.username.value, password: oldForm.password.value, loginUrl: oldForm.loginUrl.value } : null;
+  const draft = oldForm && oldForm.dataset.appId === id && !oldForm.hidden
+    ? Object.fromEntries(['label', 'username', 'password', 'loginUrl'].map((k) => [k, oldForm[k].value])) : null;
+  const oldPick = $('#run-as')?.dataset.appId === id ? $('#run-as').value : undefined;
+
   await renderSidebar(id);
   const [app, runs] = await Promise.all([api('GET', `/api/apps/${id}`), api('GET', `/api/apps/${id}/runs`)]);
   const active = runs.find((r) => ['queued', 'running'].includes(r.status));
   const canRun = app.verified && !active;
+  const logins = app.credentials;
+  const full = logins.length >= MAX_LOGINS;
+  const formHidden = logins.length > 0 && !draft;
 
   view.innerHTML = `
     <div class="page-head">
@@ -83,26 +90,38 @@ async function renderApp(id) {
              <button class="btn" id="verify-btn">Check verification</button>`}
       </section>
 
-      <section class="card step ${app.credential ? 'done' : ''}">
-        <div class="step-num"><i>${app.credential ? '✓' : '2'}</i> STEP 2</div>
-        <h3>Test login</h3>
-        ${app.credential ? credentialView(app.credential) : credentialForm()}
+      <section class="card step ${logins.length ? 'done' : ''}">
+        <div class="step-num"><i>${logins.length ? '✓' : '2'}</i> STEP 2</div>
+        <h3>Test logins <span class="muted mono" style="font-size:12px">${logins.length}/${MAX_LOGINS}</span></h3>
+        <p>Add test accounts one at a time, e.g. one per role. Never use a real admin.</p>
+        ${logins.length ? `<div class="cred-list">${logins.map(credentialItem).join('')}</div>
+          <div class="one-only">🔒 Encrypted at rest · passwords are never shown again</div>` : ''}
+        ${full ? '<p>Login limit reached. Remove one to add another.</p>'
+          : `<button class="btn" id="add-login" ${formHidden ? '' : 'hidden'}>+ Add another login</button>
+             ${credentialForm(formHidden)}`}
       </section>
 
       <section class="card step ${canRun ? '' : 'locked'}">
         <div class="step-num"><i>3</i> STEP 3</div>
         <h3>Run the tests</h3>
         <p>Crawls up to 25 pages on desktop, tablet and mobile, then re-checks every finding before reporting it.</p>
+        <label class="field"><span>Test as</span>
+          <select id="run-as" data-app-id="${esc(id)}" ${canRun ? '' : 'disabled'}>
+            ${logins.map((c) => `<option value="${esc(c.id)}">${esc(c.label ? `${c.label} · ${c.username}` : c.username)}</option>`).join('')}
+            <option value="">No login (public pages only)</option>
+          </select>
+        </label>
         <button class="btn btn-primary btn-lg" id="run-btn" ${canRun ? '' : 'disabled'}>
           ${active ? 'Run in progress…' : '▶ Start test run'}</button>
-        ${!app.verified ? '<p>Verify the domain first.</p>' : !app.credential ? '<p>Optional: add a test login to test pages behind sign-in.</p>' : ''}
+        ${!app.verified ? '<p>Verify the domain first.</p>' : !logins.length ? '<p>Optional: add a test login to test pages behind sign-in.</p>' : ''}
       </section>
     </div>
 
     <div class="section-title">Test runs</div>
-    ${runs.length ? `<table class="runs"><thead><tr><th>Started</th><th>Status</th><th>Score</th><th>Verified bugs</th><th>Pages</th></tr></thead><tbody>
+    ${runs.length ? `<table class="runs"><thead><tr><th>Started</th><th>Tested as</th><th>Status</th><th>Score</th><th>Verified bugs</th><th>Pages</th></tr></thead><tbody>
       ${runs.map((r) => `<tr data-run="${esc(r.id)}">
         <td>${esc(fmtDate(r.createdAt))}</td>
+        <td class="mono">${r.credential ? esc(r.credential.username) : r.summary?.loggedIn ? '<span class="muted">test login</span>' : '<span class="muted">no login</span>'}</td>
         <td>${runStatusBadge(r)}</td>
         <td class="mono">${r.summary ? `<b style="color:${scoreColor(r.summary.score)}">${r.summary.score}</b>/100` : '—'}</td>
         <td>${r.summary ? SEV.filter((s) => r.summary.bySeverity[s]).map((s) => `<span class="badge ${s}">${r.summary.bySeverity[s]} ${s}</span>`).join(' ') || '<span class="badge ok">none</span>' : '—'}</td>
@@ -110,7 +129,7 @@ async function renderApp(id) {
       </tbody></table>` : '<p class="muted">No runs yet.</p>'}`;
 
   $('#delete-app').onclick = async () => {
-    if (!confirm(`Delete "${app.name}", its saved test login and all its reports?`)) return;
+    if (!confirm(`Delete "${app.name}", its saved test logins and all its reports?`)) return;
     await api('DELETE', `/api/apps/${id}`);
     toast('App deleted');
     location.hash = '#/';
@@ -120,16 +139,30 @@ async function renderApp(id) {
     try { await api('POST', `/api/apps/${id}/verify`); toast('Domain verified'); renderApp(id); }
     catch (err) { toast(err.message); e.target.disabled = false; }
   });
+
+  const pick = $('#run-as');
+  if (oldPick !== undefined && [...pick.options].some((o) => o.value === oldPick)) pick.value = oldPick;
   $('#run-btn').onclick = async () => {
-    try { const run = await api('POST', `/api/apps/${id}/runs`); location.hash = `#/runs/${run.id}`; }
-    catch (err) { toast(err.message); }
+    try {
+      const run = await api('POST', `/api/apps/${id}/runs`, { credentialId: pick.value || null });
+      location.hash = `#/runs/${run.id}`;
+    } catch (err) { toast(err.message); }
   };
   view.querySelectorAll('[data-run]').forEach((tr) => { tr.onclick = () => { location.hash = `#/runs/${tr.dataset.run}`; }; });
-  if (app.credential) bindCredentialRemove(id);
-  else {
-    const form = $('#cred-form');
+
+  view.querySelectorAll('[data-remove-login]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm(`Remove the test login "${b.dataset.username}"?`)) return;
+      await api('DELETE', `/api/apps/${id}/credentials/${b.dataset.removeLogin}`);
+      toast('Test login removed');
+      renderApp(id);
+    };
+  });
+  const form = $('#cred-form');
+  if (form) {
     form.dataset.appId = id;
     if (draft) Object.entries(draft).forEach(([k, v]) => { form[k].value = v; });
+    $('#add-login').onclick = (e) => { e.target.hidden = true; form.hidden = false; form.label.focus(); };
     bindCredentialForm(id);
   }
   if (active) pollTimer = setTimeout(() => renderApp(id), 3000);
@@ -141,13 +174,26 @@ function runStatusBadge(r) {
   return `<span class="badge warn">${esc(r.status)}</span>`;
 }
 
-// ---------- Single credential ----------
-function credentialForm() {
-  return `<p>Add <b>one</b> test account for BugOff to sign in with. Use a test account, never a real admin.</p>
-    <form id="cred-form" autocomplete="off" novalidate>
+// ---------- Test logins (several per app, added one at a time) ----------
+function credentialItem(c) {
+  const path = c.loginUrl ? new URL(c.loginUrl).pathname : '';
+  return `<div class="cred-box">
+      <div class="who">
+        <div>${c.label ? `<span class="badge low">${esc(c.label)}</span> ` : ''}<b>${esc(c.username)}</b></div>
+        <div class="muted mono">••••••••${path ? ` · ${esc(path)}` : ''}</div>
+      </div>
+      <button class="btn btn-danger" data-remove-login="${esc(c.id)}" data-username="${esc(c.username)}" aria-label="Remove ${esc(c.username)}">✕</button>
+    </div>`;
+}
+
+function credentialForm(hidden) {
+  return `<form id="cred-form" autocomplete="off" novalidate ${hidden ? 'hidden' : ''}>
+      <label class="field"><span>Role / label <span class="muted">(optional)</span></span>
+        <input name="label" maxlength="40" placeholder="Admin, Customer…">
+      </label>
       <label class="field"><span>Username or email</span>
         <input name="username" required maxlength="254" autocomplete="off" spellcheck="false" placeholder="qa@yourapp.test">
-        <span class="hint">One ID only. Lists of IDs are not accepted.</span>
+        <span class="hint">One ID per login. Add more logins one at a time.</span>
       </label>
       <label class="field"><span>Password</span>
         <input name="password" type="password" required maxlength="512" autocomplete="new-password">
@@ -160,15 +206,6 @@ function credentialForm() {
     </form>`;
 }
 
-function credentialView(c) {
-  return `<p>BugOff signs in with this account. Only one test login per app.</p>
-    <div class="cred-box"><span aria-hidden="true">🔒</span>
-      <div class="who"><div><b>${esc(c.username)}</b></div><div class="muted mono">••••••••${c.loginUrl ? ` · ${esc(new URL(c.loginUrl).pathname)}` : ''}</div></div>
-    </div>
-    <div class="one-only">Encrypted at rest · the password is never shown again</div>
-    <button class="btn btn-danger" id="cred-remove">Remove to replace it</button>`;
-}
-
 function bindCredentialForm(appId) {
   const form = $('#cred-form');
   const user = form.username;
@@ -176,13 +213,13 @@ function bindCredentialForm(appId) {
   const check = () => {
     const bad = MULTI_ID.test(user.value.trim());
     user.classList.toggle('invalid', bad);
-    err.textContent = bad ? 'Only one ID is allowed. Remove commas, spaces or extra lines.' : '';
+    err.textContent = bad ? 'One ID per login. Save this one, then add the next.' : '';
     return !bad;
   };
   // Block pasting a list of accounts into the username field.
   user.addEventListener('paste', (e) => {
     const text = (e.clipboardData || window.clipboardData).getData('text').trim();
-    if (MULTI_ID.test(text)) { e.preventDefault(); err.textContent = 'That looks like several IDs. Paste a single username or email.'; user.classList.add('invalid'); }
+    if (MULTI_ID.test(text)) { e.preventDefault(); err.textContent = 'That looks like several IDs. Paste one, save it, then add the next.'; user.classList.add('invalid'); }
   });
   user.addEventListener('input', check);
   form.addEventListener('submit', async (e) => {
@@ -190,24 +227,18 @@ function bindCredentialForm(appId) {
     if (!check()) return;
     if (!user.value.trim() || !form.password.value) { err.textContent = 'Username and password are required.'; return; }
     const btn = form.querySelector('button[type=submit]');
-    btn.disabled = true; // prevents double-submits creating a race
+    btn.disabled = true; // prevents double-submits
     try {
       const body = { username: user.value.trim(), password: form.password.value };
+      if (form.label.value.trim()) body.label = form.label.value.trim();
       if (form.loginUrl.value.trim()) body.loginUrl = form.loginUrl.value.trim();
-      await api('POST', `/api/apps/${appId}/credential`, body);
+      await api('POST', `/api/apps/${appId}/credentials`, body);
+      form.reset();
+      form.hidden = true; // collapse; "+ Add another login" brings it back
       toast('Test login saved');
       renderApp(appId);
     } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
   });
-}
-
-function bindCredentialRemove(appId) {
-  $('#cred-remove').onclick = async () => {
-    if (!confirm('Remove the saved test login? You can then add a different one.')) return;
-    await api('DELETE', `/api/apps/${appId}/credential`);
-    toast('Test login removed');
-    renderApp(appId);
-  };
 }
 
 // ---------- Run / report ----------
@@ -248,7 +279,7 @@ async function renderRun(id, filter = 'verified') {
       <div class="score" style="--score:${s.score};--score-color:${scoreColor(s.score)}"><div><div><b>${s.score}</b><span>Quality score</span></div></div></div>
       <div>
         <div class="stats">${SEV.map((sev) => `<div class="stat" style="--c:${SEV_COLOR[sev]}"><b>${s.bySeverity[sev]}</b><span>${sev}</span></div>`).join('')}</div>
-        <div class="meta">${s.pagesTested} pages · ${s.viewports.join(', ')} · ${s.loggedIn ? 'signed in with the test login' : 'not signed in'} · ${s.verified} verified bug${s.verified === 1 ? '' : 's'}${s.needsReview ? `, ${s.needsReview} need review` : ''}</div>
+        <div class="meta">${s.pagesTested} pages · ${s.viewports.join(', ')} · ${s.loggedIn ? 'signed in as ' + esc(run.credential?.username ?? 'test login') : run.credential ? '<b style="color:var(--critical)">could not sign in as ' + esc(run.credential.username) + '</b>' : 'not signed in'} · ${s.verified} verified bug${s.verified === 1 ? '' : 's'}${s.needsReview ? `, ${s.needsReview} need review` : ''}</div>
       </div>
     </div>
     <div class="filters no-print">
