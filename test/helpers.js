@@ -5,6 +5,8 @@ import path from 'node:path';
 process.env.BUGOFF_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), 'bugoff-test-'));
 process.env.BUGOFF_SECRET_KEY ??= 'a'.repeat(64);
 process.env.BUGOFF_ALLOW_LOCALHOST = 'true';
+// Never call the real Claude API from tests (it costs money); tests inject a fake summarizer.
+process.env.BUGOFF_AI = 'false';
 
 export async function startTestServer() {
   const { createServer } = await import('../src/server.js');

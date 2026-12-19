@@ -7,6 +7,16 @@ export function bugToMarkdown(b, { screenshotBase } = {}) {
     `**Severity:** ${b.severity} · **Category:** ${b.category}${b.viewport ? ` · **Viewport:** ${b.viewport}` : ''} · **Verified:** ${b.verified ? 'yes (reproduced twice)' : 'needs review'}`,
     `**Page:** ${b.pageUrl}`,
     '',
+    ...(b.ai ? [
+      `> **AI summary** (${b.ai.confidence} confidence): ${b.ai.summary}`,
+      '',
+      `**Likely cause:** ${b.ai.likelyCause}`,
+      '',
+      '**How to fix**',
+      '',
+      b.ai.fixHint,
+      '',
+    ] : []),
     '**Steps to reproduce**',
     ...b.steps.map((s, i) => `${i + 1}. ${s}`),
     '',
@@ -32,6 +42,18 @@ export function runToMarkdown({ app, run, bugs }, opts) {
     `- **Pages tested:** ${s.pagesTested} across ${s.viewports.join(', ')} · logged in: ${s.loggedIn ? `yes, as ${run.credential?.username ?? 'test login'}` : 'no'}`,
     `- **Verified bugs:** ${s.verified} (critical ${s.bySeverity.critical}, high ${s.bySeverity.high}, medium ${s.bySeverity.medium}, low ${s.bySeverity.low}) · needs review: ${s.needsReview}`,
     '',
+    ...(run.ai?.status === 'done' ? [
+      '## AI overview',
+      '',
+      run.ai.overview,
+      '',
+      ...(run.ai.priorities?.length ? ['**Fix first:**', ...run.ai.priorities.map((p, i) => {
+        const b = bugs.find((x) => x.id === p.bugId);
+        return b ? `${i + 1}. ${b.title} — ${p.reason}` : null;
+      }).filter(Boolean), ''] : []),
+      `_Written by Claude${run.ai.model ? ` (${run.ai.model})` : ''}. Check before acting._`,
+      '',
+    ] : []),
     '## Verified bugs',
     '',
     ...(verified.length ? verified.map((b) => bugToMarkdown(b, opts) + '\n') : ['No verified bugs. 🎉', '']),
