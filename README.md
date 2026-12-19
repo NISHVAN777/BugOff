@@ -13,6 +13,14 @@
 
 Every finding is **re-run in a fresh browser** before it is reported. Bugs that reproduce are *verified*; ones that don't go to *Needs review*.
 
+**Video for every bug.** The re-run is recorded, so each bug comes with a short WebM clip of it being reproduced:
+- Broken links are replayed by clicking the link on the page that contains it, with the link outlined first.
+- The offending element (overflowing layout, broken image, unlabelled field…) is outlined and scrolled into view.
+- A caption at the bottom names the bug being reproduced.
+- A failed login keeps its recording of the attempt.
+
+Clips are a few seconds and roughly 100 KB each. Bugs on the same page share one clip. Set `BUGOFF_RECORD_VIDEO=false` to turn recording off.
+
 ## Rules that protect users
 
 - **Domain verification is required** before any test run (file at `/.well-known/bugoff-verify.txt` or DNS TXT `bugoff-verify=<token>`), so BugOff can't be aimed at someone else's site.
@@ -87,7 +95,7 @@ Branching: see [docs/BRANCHING.md](docs/BRANCHING.md) (`main` ← `develop` ← 
 
 - User accounts and teams (the server binds to 127.0.0.1 until then)
 - AI-written bug summaries and fix hints
-- Video recording per bug, CI GitHub Action, Jira/Linear/GitHub push, Slack notifications
+- CI GitHub Action, Jira/Linear/GitHub push, Slack notifications
 - Run the same scan with every saved login and compare what each role can see
 - Saved user journeys, regression diff between runs, TOTP 2FA for test logins
 - Redis-backed worker pool for parallel runs

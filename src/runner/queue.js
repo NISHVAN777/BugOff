@@ -39,15 +39,16 @@ export class RunQueue {
         credential: cred ? { username: cred.username, password: decrypt(cred.secret_enc), loginUrl: cred.login_url } : null,
         artifactsDir: path.join(config.artifactsDir, runId),
         maxPages: config.maxPages,
+        recordVideo: config.recordVideo,
         onProgress: (msg) => setProgress.run(msg, runId),
       });
       const { bugs, summary } = await scan.run();
-      const insert = db.prepare(`INSERT INTO bugs (id, run_id, fingerprint, category, severity, title, page_url, viewport, steps, expected, actual, evidence, screenshot, verified)
-                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      const insert = db.prepare(`INSERT INTO bugs (id, run_id, fingerprint, category, severity, title, page_url, viewport, steps, expected, actual, evidence, screenshot, video, verified)
+                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (const b of bugs) {
         insert.run(newId('bug'), runId, b.fingerprint, b.category, b.severity, b.title, b.pageUrl, b.viewport || null,
           JSON.stringify(b.steps), b.expected ?? null, b.actual ?? null, JSON.stringify(b.evidence ?? {}),
-          b.screenshot ? `${runId}/${b.screenshot}` : null, b.verified ? 1 : 0);
+          b.screenshot ? `${runId}/${b.screenshot}` : null, b.video ? `${runId}/${b.video}` : null, b.verified ? 1 : 0);
       }
       db.prepare("UPDATE runs SET status = 'completed', progress = 'Done', summary = ?, finished_at = datetime('now') WHERE id = ?")
         .run(JSON.stringify(summary), runId);

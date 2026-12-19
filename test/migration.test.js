@@ -18,6 +18,9 @@ test('v0.1 databases (one login per app) migrate without losing the login', () =
       username TEXT NOT NULL, secret_enc TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
     CREATE TABLE runs (id TEXT PRIMARY KEY, app_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', progress TEXT,
       summary TEXT, error TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), started_at TEXT, finished_at TEXT);
+    CREATE TABLE bugs (id TEXT PRIMARY KEY, run_id TEXT NOT NULL, fingerprint TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL,
+      title TEXT NOT NULL, page_url TEXT NOT NULL, viewport TEXT, steps TEXT NOT NULL, expected TEXT, actual TEXT,
+      evidence TEXT NOT NULL DEFAULT '{}', screenshot TEXT, verified INTEGER NOT NULL DEFAULT 0, UNIQUE (run_id, fingerprint));
     INSERT INTO apps (id, name, base_url, verify_token) VALUES ('app_1', 'Old', 'http://localhost:1', 't');
     INSERT INTO credentials (app_id, username, secret_enc) VALUES ('app_1', 'qa@old.test', 'enc');
   `);
@@ -31,6 +34,7 @@ test('v0.1 databases (one login per app) migrate without losing the login', () =
   assert.match(rows[0].id, /^cred_/);
   db.prepare("INSERT INTO credentials (id, app_id, username, secret_enc) VALUES ('cred_2', 'app_1', 'admin@old.test', 'x')").run();
   assert.ok(db.prepare('PRAGMA table_info(runs)').all().some((c) => c.name === 'credential_id'));
+  assert.ok(db.prepare('PRAGMA table_info(bugs)').all().some((c) => c.name === 'video'), 'bugs.video column added');
   db.close();
   openDb(file).close(); // second open is a no-op
 });

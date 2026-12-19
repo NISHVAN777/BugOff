@@ -15,6 +15,7 @@ export function bugToMarkdown(b, { screenshotBase } = {}) {
     `**Actual:** ${b.actual ?? '-'}`,
   ];
   if (b.screenshot && screenshotBase) lines.push('', `![screenshot](${screenshotBase}/${b.screenshot})`);
+  if (b.video && screenshotBase) lines.push('', `🎬 [Watch the reproduction video](${screenshotBase}/${b.video})`);
   return lines.join('\n');
 }
 

@@ -18,6 +18,7 @@ function migrate(db) {
     db.exec('DROP TABLE credentials_v1');
     db.exec('COMMIT');
   }
+  if (hasTable(db, 'bugs') && !hasColumn(db, 'bugs', 'video')) db.exec('ALTER TABLE bugs ADD COLUMN video TEXT');
   if (hasTable(db, 'runs') && !hasColumn(db, 'runs', 'credential_id')) {
     db.exec('ALTER TABLE runs ADD COLUMN credential_id TEXT REFERENCES credentials(id) ON DELETE SET NULL');
     db.exec('ALTER TABLE runs ADD COLUMN credential_username TEXT');
@@ -87,6 +88,7 @@ ${CREDENTIALS_DDL}
       actual        TEXT,
       evidence      TEXT NOT NULL DEFAULT '{}',
       screenshot    TEXT,
+      video         TEXT,
       verified      INTEGER NOT NULL DEFAULT 0,
       UNIQUE (run_id, fingerprint)
     );
