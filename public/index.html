@@ -3,46 +3,55 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BugOff — automated QA reports</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23ff4f2b'/><text x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='monospace' font-weight='700'>B</text></svg>">
+  <title>BugOff: find what's broken before your customers do</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%233A35D6'/><circle cx='14' cy='14' r='6.5' fill='none' stroke='white' stroke-width='3'/><path d='M19 19l6 6' stroke='white' stroke-width='3' stroke-linecap='round'/></svg>">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <aside class="sidebar">
-    <a class="brand" href="#/">
-      <span class="brand-mark">B</span>
-      <span>Bug<b>Off</b></span>
-    </a>
-    <button class="btn btn-primary btn-block" id="new-app-btn">+ New app</button>
-    <div class="side-label">Your apps</div>
-    <nav id="app-list" class="app-list"></nav>
-  </aside>
+  <a class="skip" href="#view">Skip to content</a>
+  <header class="topbar">
+    <div class="topbar-in">
+      <a class="brand" href="#/" aria-label="BugOff home">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><circle cx="14" cy="14" r="6.5"/><path d="M19 19l6 6"/></svg>
+        <span>BugOff</span>
+      </a>
+      <nav class="topnav" aria-label="Main">
+        <a href="#/" id="nav-sites">Your sites</a>
+      </nav>
+      <button class="btn btn-primary" id="new-app-btn">Add a site</button>
+    </div>
+  </header>
 
-  <main id="view" class="view" tabindex="-1"></main>
+  <main id="view" class="page" tabindex="-1"></main>
 
-  <dialog id="new-app-dialog" class="dialog">
+  <dialog id="new-app-dialog" class="dialog" aria-labelledby="new-app-title">
     <form id="new-app-form" method="dialog">
-      <h2>Add an app to test</h2>
-      <p class="muted">Use a staging or test environment, not production.</p>
-      <label class="field"><span>App name</span>
-        <input name="name" required maxlength="100" placeholder="Acme staging">
+      <h2 id="new-app-title">Add a site to test</h2>
+      <p class="lede">Use a staging or test copy of your site, not the live one. BugOff clicks around like a real visitor.</p>
+      <label class="field"><span>Site name</span>
+        <input name="name" required maxlength="100" placeholder="Acme shop (staging)">
       </label>
-      <label class="field"><span>Base URL</span>
+      <label class="field"><span>Address</span>
         <input name="baseUrl" required type="url" placeholder="https://staging.acme.com">
+        <span class="hint">Where the test copy of your site lives.</span>
       </label>
-      <label class="field"><span>What does the app do? <span class="muted">(optional)</span></span>
+      <label class="field"><span>What does the site do? <span class="opt">Optional</span></span>
         <textarea name="description" rows="2" placeholder="An online store: browse products, add to cart, check out."></textarea>
+        <span class="hint">Helps BugOff explain problems in your terms.</span>
       </label>
-      <label class="field"><span>Paths to avoid <span class="muted">(optional, one per line)</span></span>
-        <textarea name="avoidPaths" rows="2" placeholder="/admin&#10;/billing"></textarea>
+      <label class="field"><span>Pages to skip <span class="opt">Optional</span></span>
+        <textarea name="avoidPaths" rows="2" placeholder="/billing&#10;/delete-account"></textarea>
+        <span class="hint">One per line. BugOff never opens these, for example pages that charge money or delete data.</span>
       </label>
       <p class="form-error" role="alert"></p>
       <div class="dialog-actions">
-        <button type="button" class="btn" value="cancel" data-close>Cancel</button>
-        <button class="btn btn-primary" type="submit">Create app</button>
+        <button type="button" class="btn" data-close>Cancel</button>
+        <button class="btn btn-primary" type="submit">Add site</button>
       </div>
     </form>
   </dialog>
+
+  <dialog id="run-dialog" class="dialog" aria-labelledby="run-title"></dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/app.js"></script>

@@ -26,7 +26,7 @@ export function compareRuns(runs) {
   const done = runs.filter((r) => r.status === 'completed' && r.summary);
   const identities = done.map((r) => ({
     runId: r.id,
-    label: r.credential ? r.credential.username : 'Visitor (no login)',
+    label: r.credential ? r.credential.username : 'Visitor (not signed in)',
     public: !r.credential,
     loggedIn: Boolean(r.summary.loggedIn),
     score: r.summary.score,
@@ -61,15 +61,19 @@ export function compareRuns(runs) {
 
   // Plain-language highlights, most useful first.
   const name = (id) => identities.find((i) => i.runId === id).label;
+  const join = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]);
   const highlights = [];
   for (const i of identities) if (!i.public && !i.loggedIn) highlights.push({ kind: 'login-failed', text: `${i.label} could not sign in, so its results only cover public pages.` });
   if (done.length > 1) {
     for (const p of pages.filter((x) => x.differs && x.openedBy.length && x.openedBy.length < done.length)) {
-      const blocked = done.filter((r) => !p.openedBy.includes(r.id)).map((r) => {
+      const others = done.filter((r) => !p.openedBy.includes(r.id)).map((r) => {
         const o = p.results[r.id];
-        return `${name(r.id)} (${o.kind === 'not-reached' ? 'no link to it' : o.kind === 'redirect' ? `sent to ${o.to}` : `got ${o.label}`})`;
+        if (o.kind === 'not-reached') return `${name(r.id)} had no link to it.`;
+        if (o.kind === 'redirect') return `${name(r.id)} was sent to ${o.to}.`;
+        if (o.status === 401 || o.status === 403) return `${name(r.id)} was blocked (${o.label}).`;
+        return `${name(r.id)} got an error (${o.label}).`;
       });
-      highlights.push({ kind: 'access', path: p.path, text: `Only ${p.openedBy.map(name).join(', ')} opened ${p.path}. Not ${blocked.join(', ')}.` });
+      highlights.push({ kind: 'access', path: p.path, text: `Only ${join(p.openedBy.map(name))} opened ${p.path}. ${others.join(' ')}` });
     }
     for (const b of bugs.filter((x) => !x.everyone)) {
       highlights.push({ kind: 'bug', severity: b.severity, text: `"${b.title}" on ${b.path} only affects ${Object.keys(b.found).map(name).join(', ')}.` });

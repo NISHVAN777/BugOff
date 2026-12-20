@@ -2,6 +2,16 @@
 
 **Automated QA for web apps.** Register your staging app, prove you own the domain, add test logins (one at a time, e.g. one per role), pick which one to test as, and BugOff crawls the app on desktop, tablet and mobile, then produces a verified bug report with steps to reproduce and highlighted screenshots.
 
+## The dashboard
+
+Written for the people who own the site, not only its developers:
+
+- **Your sites** lists each site with its latest verdict ("Not ready", "Almost ready", "Ready").
+- **Setup** is a short numbered checklist: prove the site is yours, add test accounts if the site has sign-in, run the first test.
+- **Run a test** asks one question, who BugOff should be: a test account, a visitor who isn't signed in, or everyone, compared side by side.
+- **The report** opens with a verdict and groups problems by what they do to customers: *blocks customers* (critical and high), *hurts the experience* (medium) and *polish* (low). Each problem leads with a plain sentence, then what we saw, what should happen, steps to see it yourself, the video and screenshot, and a "Copy for your developer" button. Problems that didn't happen twice sit under "Worth a second look" and don't count toward the verdict.
+- Works on a phone; light theme; keyboard focus is visible and motion respects reduced-motion settings.
+
 ## What it finds
 
 | Category | Checks |
@@ -23,7 +33,7 @@ Clips are a few seconds and roughly 100 KB each. Bugs on the same page share one
 
 ## Compare every login
 
-"⇄ Compare every login" runs the same scan once per saved login, plus once as a visitor with no login (optional), one after another. When all of them finish, the comparison shows:
+"Run a test", then "Everyone, and compare", runs the same scan once per saved login, plus once as a visitor with no login (optional), one after another. When all of them finish, the comparison shows:
 
 - each login's score and bug count, linking to its full report;
 - **What's different**, in plain words: pages only some logins could open (and what the others got: a redirect to the login page, a 403, or no link to it), logins that could not sign in, and bugs only some logins hit;
@@ -41,9 +51,9 @@ After a run, BugOff sends the verified bugs to Claude (`claude-opus-5-5`) in one
 
 To make the hints specific, the scanner records extra evidence: JavaScript stack traces with the source lines around the throw (same-origin code only), the offending element's HTML tag, and its key layout styles. Screenshots are attached for visual bugs only.
 
-The write-up shows in the dashboard, the Markdown report and "Copy as issue". It's labelled as AI-written; check it before acting.
+The write-up shows in the report, the Markdown download and "Copy for your developer". It's labelled as AI-written; check it before acting.
 
-**Setup:** run `ant auth login` (or set `ANTHROPIC_API_KEY`) where BugOff runs. Without credentials the run still completes and the report says AI summaries aren't set up. Once credentials are in place, restart BugOff and click "Write AI summaries" on any finished run (`POST /api/runs/:id/ai`).
+**Setup:** run `ant auth login` (or set `ANTHROPIC_API_KEY`) where BugOff runs. Without credentials the run still completes and the report says AI summaries aren't set up. Once credentials are in place, restart BugOff and click "Try again" at the bottom of any finished report (`POST /api/runs/:id/ai`).
 
 **Data:** bug details (URLs, errors, HTML snippets, screenshots of visual bugs) go to the Claude API. Test-login usernames and the run's password are replaced with `<test account>` before sending. Set `BUGOFF_AI=false` to turn the feature off, or `BUGOFF_AI_MODEL` to pick another model. Server-side refusal fallbacks are enabled.
 
@@ -53,8 +63,8 @@ The write-up shows in the dashboard, the Markdown report and "Copy as issue". It
 - **Several test logins per app (up to 10), added one at a time.**
   - Each request adds exactly one `{ label?, username, password, loginUrl? }` object. Arrays, extra fields and usernames containing lists of IDs (commas, semicolons, spaces, new lines) are rejected with `400`. There is no bulk import.
   - The same username can't be saved twice for an app (case-insensitive, also enforced by a DB unique index). An 11th login returns `409`.
-  - The dashboard blocks typing or pasting multiple IDs; after saving, the form collapses behind "+ Add another login".
-  - Each run uses one login, chosen in the dashboard ("Test as"), or none for public pages only.
+  - The dashboard blocks typing or pasting multiple IDs; each save adds one account to the list (Test accounts tab).
+  - Each run uses one login, chosen in the "Run a test" dialog, or none for public pages only.
 - Passwords are encrypted with AES-256-GCM, never returned by the API, and decrypted only in memory during a run.
 - The crawler stays on the app's origin, skips `logout`/`delete`-style links and any "paths to avoid", and never submits forms other than the login.
 
@@ -73,7 +83,7 @@ Try it against the bundled demo site, which has planted bugs:
 npm run demo-site                    # http://127.0.0.1:5050, logins qa@demo.test / demo-pass, admin@demo.test / admin-pass
 ```
 
-Add an app with base URL `http://127.0.0.1:5050`, verify it (localhost is auto-verified in dev), add the test login with login page `/login`, choose it under "Test as", and start a run.
+Add a site with address `http://127.0.0.1:5050` (localhost is verified automatically in dev), add the test accounts under Test accounts with sign-in page `/login`, then click "Run a test".
 
 > On Windows machines where Smart App Control blocks Playwright's bundled Chromium (`spawn UNKNOWN`), set `BUGOFF_BROWSER_CHANNEL=msedge`.
 
