@@ -72,7 +72,7 @@ test('one run per login plus a visitor run, then a comparison of access and bugs
   assert.deepEqual(started, [null, 'qa@shop.test', 'admin@shop.test']);
   assert.ok(done.runs.every((r) => r.batchId === res.body.id));
   const c = done.comparison;
-  assert.deepEqual(c.identities.map((i) => i.label), ['Visitor (no login)', 'qa@shop.test', 'admin@shop.test']);
+  assert.deepEqual(c.identities.map((i) => i.label), ['Visitor (not signed in)', 'qa@shop.test', 'admin@shop.test']);
 
   const [visitor, qa, admin] = done.runs.map((r) => r.id);
   const row = (p) => c.pages.find((x) => x.path === p);
@@ -88,7 +88,7 @@ test('one run per login plus a visitor run, then a comparison of access and bugs
   assert.equal(exp.everyone, false);
   assert.deepEqual(Object.keys(exp.found), [admin]);
   assert.equal(c.bugs[0].fingerprint, 'f-export', 'bugs that only some logins hit come first');
-  assert.ok(c.highlights.some((h) => h.text === 'Only admin@shop.test opened /admin. Not Visitor (no login) (no link to it), qa@shop.test (got 403).'));
+  assert.ok(c.highlights.some((h) => h.text === 'Only admin@shop.test opened /admin. Visitor (not signed in) had no link to it. qa@shop.test was blocked (403).'));
   assert.ok(c.highlights.some((h) => h.text.includes('only affects admin@shop.test')));
   assert.deepEqual(c.totals, { pages: 5, pagesThatDiffer: 3, bugs: 2, sharedBugs: 1 });
 });
